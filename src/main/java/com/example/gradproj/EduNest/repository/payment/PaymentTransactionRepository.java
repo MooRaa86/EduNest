@@ -22,4 +22,8 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     /** Blocks stacking new checkout sessions while one is still unpaid. */
     boolean existsByStudent_IdAndMentorShip_IdAndStatus(Long studentId, Long mentorshipId, PaymentStatus status);
+
+    /** Lookup latest pending checkout attempt so /join can resume or auto-expire it. */
+    Optional<PaymentTransaction> findFirstByStudent_IdAndMentorShip_IdAndStatusOrderByCreatedAtDesc(
+            Long studentId, Long mentorshipId, PaymentStatus status);
 }

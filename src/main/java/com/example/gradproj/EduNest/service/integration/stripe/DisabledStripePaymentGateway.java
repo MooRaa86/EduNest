@@ -33,6 +33,16 @@ public class DisabledStripePaymentGateway implements StripePaymentGateway {
     }
 
     @Override
+    public StripeCheckoutSessionStatus retrieveCheckoutSession(String sessionId) {
+        throw guard("checkout session retrieve");
+    }
+
+    @Override
+    public void expireCheckoutSession(String sessionId) {
+        throw guard("checkout session expire");
+    }
+
+    @Override
     public StripeEventEnvelope verifyAndParseWebhook(String rawPayload, String signatureHeader) {
         throw guard("webhook verification");
     }
