@@ -33,6 +33,7 @@ import com.example.gradproj.EduNest.repository.users.StudentRepository;
 import com.example.gradproj.EduNest.service.completion.CompletionSnapshotStore;
 import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutRequest;
 import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutSession;
+import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutSessionStatus;
 import com.example.gradproj.EduNest.service.integration.stripe.StripePaymentGateway;
 import com.example.gradproj.EduNest.service.notification.NotificationService;
 import com.example.gradproj.EduNest.service.security.ContentReadGuard;
@@ -457,13 +458,46 @@ public class mentorShipServiceI implements mentorShipService{
             return JoinMentorshipOutcome.directEnrollment();
         }
 
-        // Money path (Stripe enabled + amount > 0). One unpaid checkout per
-        // (student, mentorship): no stacking of pending sessions; replays of
-        // completed sessions are handled idempotently by the webhook instead.
-        if (paymentTransactionRepository.existsByStudent_IdAndMentorShip_IdAndStatus(
-                student.getId(), mentorshipId, PaymentStatus.PENDING)) {
-            throw new DuplicateResourceException(
-                    "You already have a pending payment for this mentorship - complete it before starting a new one");
+        // Money path (Stripe enabled + amount > 0).
+        // If a PENDING transaction already exists for (student, mentorship), query Stripe for its
+        // live state so the student can seamlessly resume an open checkout, recover automatically
+        // if it expired (even if a webhook was missed/delayed), or avoid double-paying if complete.
+        Optional<PaymentTransaction> existingPending =
+                paymentTransactionRepository.findFirstByStudent_IdAndMentorShip_IdAndStatusOrderByCreatedAtDesc(
+                        student.getId(), mentorshipId, PaymentStatus.PENDING);
+        if (existingPending.isPresent()) {
+            PaymentTransaction pendingTx = existingPending.get();
+            StripeCheckoutSessionStatus remote =
+                    stripePaymentGateway.retrieveCheckoutSession(pendingTx.getStripeSessionId());
+
+            if (remote != null && remote.isOpen()) {
+                long existingCents = Math.round(pendingTx.getAmount() * 100);
+                if (existingCents == amountCents
+                        && remote.checkoutUrl() != null && !remote.checkoutUrl().isBlank()) {
+                    // Resume the existing open Stripe Checkout Session — zero stacked sessions.
+                    return JoinMentorshipOutcome.checkoutRequired(remote.checkoutUrl());
+                }
+                // Price changed since the old session was created (or URL unavailable): expire it
+                // cleanly on Stripe, mark CANCELED locally, and fall through to create a fresh one.
+                stripePaymentGateway.expireCheckoutSession(pendingTx.getStripeSessionId());
+                pendingTx.setStatus(PaymentStatus.CANCELED);
+                pendingTx.setTerminalReason("Replaced by updated checkout session");
+                paymentTransactionRepository.save(pendingTx);
+            } else if (remote != null && remote.isExpired()) {
+                // Sync EXPIRED locally even if Stripe's checkout.session.expired webhook was missed,
+                // then fall through to create a fresh checkout session.
+                pendingTx.setStatus(PaymentStatus.EXPIRED);
+                pendingTx.setTerminalReason("Checkout session expired unpaid (synced on retry)");
+                paymentTransactionRepository.save(pendingTx);
+            } else if (remote != null && remote.isComplete()) {
+                // Already paid on Stripe while webhook is still in flight — never double-charge.
+                throw new DuplicateResourceException(
+                        "Your payment for this mentorship is already completed and enrollment is being finalized");
+            } else {
+                // Fail-closed if Stripe status is unknown/null: block stacking sessions.
+                throw new DuplicateResourceException(
+                        "You already have a pending payment for this mentorship - complete it before starting a new one");
+            }
         }
 
         // The transaction's public id travels in the Checkout metadata so the

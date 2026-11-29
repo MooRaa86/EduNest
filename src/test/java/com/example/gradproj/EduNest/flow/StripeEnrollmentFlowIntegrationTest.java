@@ -16,6 +16,7 @@ import com.example.gradproj.EduNest.repository.payment.PaymentTransactionReposit
 import com.example.gradproj.EduNest.security.probes.AuthFixture;
 import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutRequest;
 import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutSession;
+import com.example.gradproj.EduNest.service.integration.stripe.StripeCheckoutSessionStatus;
 import com.example.gradproj.EduNest.service.integration.stripe.StripeEventEnvelope;
 import com.example.gradproj.EduNest.service.integration.stripe.StripePaymentGateway;
 import com.example.gradproj.EduNest.testing.ProdChainIntegrationTestBase;
@@ -180,17 +181,91 @@ class StripeEnrollmentFlowIntegrationTest extends ProdChainIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("No stacked checkouts: second paid join while one is PENDING -> 409")
-    void secondPaidJoinWhilePending_conflict() throws Exception {
+    @DisplayName("Smart resume: second paid join while PENDING & still open on Stripe returns same checkoutUrl without stacking")
+    void secondPaidJoinWhilePendingOpen_resumesSameSession() throws Exception {
         MentorShip paid = activeMentorship(200.0, 10);
-        String sessionId = "cs_conflict_" + unique;
+        String sessionId = "cs_resume_" + unique;
+        String url = "https://checkout.stripe.com/c/pay/" + sessionId;
 
         when(stripePaymentGateway.createCheckoutSession(any()))
-                .thenReturn(new StripeCheckoutSession(sessionId, "https://checkout.stripe.com/c/pay/" + sessionId));
+                .thenReturn(new StripeCheckoutSession(sessionId, url));
+        when(stripePaymentGateway.retrieveCheckoutSession(sessionId))
+                .thenReturn(new StripeCheckoutSessionStatus(sessionId, "open", url, null));
 
         mockMvc.perform(post("/api/v1/mentorship/{id}/join", paid.getPublicId())
                         .header("Authorization", studentToken))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apiResponse.checkoutUrl").value(url));
+
+        mockMvc.perform(post("/api/v1/mentorship/{id}/join", paid.getPublicId())
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apiResponse.checkoutUrl").value(url));
+
+        // Still only ONE session created — no stacked checkouts
+        verify(stripePaymentGateway, org.mockito.Mockito.times(1)).createCheckoutSession(any());
+    }
+
+    @Test
+    @DisplayName("Auto-expire recovery: second paid join when PENDING session expired on Stripe flips old tx to EXPIRED and creates new session")
+    void secondPaidJoinWhilePendingExpired_flipsExpiredAndCreatesNewSession() throws Exception {
+        MentorShip paid = activeMentorship(200.0, 10);
+        String oldSessionId = "cs_old_" + unique;
+        String newSessionId = "cs_new_" + unique;
+        String newUrl = "https://checkout.stripe.com/c/pay/" + newSessionId;
+
+        PaymentTransaction oldTx = seedPendingTransaction(student, paid, 180.0, oldSessionId);
+
+        when(stripePaymentGateway.retrieveCheckoutSession(oldSessionId))
+                .thenReturn(new StripeCheckoutSessionStatus(oldSessionId, "expired", null, null));
+        when(stripePaymentGateway.createCheckoutSession(any()))
+                .thenReturn(new StripeCheckoutSession(newSessionId, newUrl));
+
+        mockMvc.perform(post("/api/v1/mentorship/{id}/join", paid.getPublicId())
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apiResponse.checkoutUrl").value(newUrl));
+
+        assertThat(transactions.findById(oldTx.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.EXPIRED);
+        assertThat(transactions.findByStripeSessionId(newSessionId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("Price-change replacement: open PENDING session with stale price is expired/CANCELED and replaced")
+    void secondPaidJoinWhilePendingOpenAndPriceChanged_replacesSession() throws Exception {
+        MentorShip paid = activeMentorship(250.0, 0);
+        String oldSessionId = "cs_stale_" + unique;
+        String newSessionId = "cs_fresh_" + unique;
+        String newUrl = "https://checkout.stripe.com/c/pay/" + newSessionId;
+
+        PaymentTransaction oldTx = seedPendingTransaction(student, paid, 180.0, oldSessionId);
+
+        when(stripePaymentGateway.retrieveCheckoutSession(oldSessionId))
+                .thenReturn(new StripeCheckoutSessionStatus(oldSessionId, "open", "https://checkout.stripe.com/c/pay/" + oldSessionId, null));
+        when(stripePaymentGateway.createCheckoutSession(any()))
+                .thenReturn(new StripeCheckoutSession(newSessionId, newUrl));
+
+        mockMvc.perform(post("/api/v1/mentorship/{id}/join", paid.getPublicId())
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apiResponse.checkoutUrl").value(newUrl));
+
+        verify(stripePaymentGateway).expireCheckoutSession(oldSessionId);
+        assertThat(transactions.findById(oldTx.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CANCELED);
+    }
+
+    @Test
+    @DisplayName("Double-charge guard: second paid join while PENDING session is already complete on Stripe -> 409")
+    void secondPaidJoinWhilePendingComplete_conflict() throws Exception {
+        MentorShip paid = activeMentorship(200.0, 10);
+        String sessionId = "cs_complete_" + unique;
+
+        seedPendingTransaction(student, paid, 180.0, sessionId);
+        when(stripePaymentGateway.retrieveCheckoutSession(sessionId))
+                .thenReturn(new StripeCheckoutSessionStatus(sessionId, "complete", null, "pi_123"));
 
         mockMvc.perform(post("/api/v1/mentorship/{id}/join", paid.getPublicId())
                         .header("Authorization", studentToken))

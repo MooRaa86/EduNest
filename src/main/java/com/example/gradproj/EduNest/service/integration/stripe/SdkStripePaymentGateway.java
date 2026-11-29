@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+
 /**
  * Real Stripe gateway — the {@link StripePaymentGateway} bean while
  * {@code app.stripe.enabled=true} (test keys first per D-28).
@@ -52,8 +54,13 @@ public class SdkStripePaymentGateway implements StripePaymentGateway {
         // via env refresh; creation itself is a single stateless API call.
         StripeClient client = new StripeClient(props.getSecretKey());
 
+        // 30-minute checkout expiry (Stripe's minimum allowed duration) so abandoned
+        // checkouts expire promptly instead of lingering for Stripe's 24h default.
+        long expiresAt = Instant.now().plusSeconds(30L * 60L).getEpochSecond();
+
         SessionCreateParams params = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
+                .setExpiresAt(expiresAt)
                 .setSuccessUrl(props.getSuccessUrl())
                 .setCancelUrl(props.getCancelUrl())
                 .setCustomerEmail(request.studentEmail())
@@ -80,6 +87,38 @@ public class SdkStripePaymentGateway implements StripePaymentGateway {
         } catch (StripeException e) {
             // Money path must fail loudly — never fall back to a free join.
             throw new IllegalStateException("Stripe Checkout Session creation failed: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public StripeCheckoutSessionStatus retrieveCheckoutSession(String sessionId) {
+        guard("checkout session retrieve");
+        StripeClient client = new StripeClient(props.getSecretKey());
+        try {
+            Session session = client.checkout().sessions().retrieve(sessionId);
+            return new StripeCheckoutSessionStatus(
+                    session.getId(),
+                    session.getStatus(),
+                    session.getUrl(),
+                    session.getPaymentIntent()
+            );
+        } catch (StripeException e) {
+            throw new IllegalStateException("Stripe Checkout Session retrieval failed: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void expireCheckoutSession(String sessionId) {
+        guard("checkout session expire");
+        StripeClient client = new StripeClient(props.getSecretKey());
+        try {
+            client.checkout().sessions().expire(sessionId);
+        } catch (StripeException e) {
+            // If the session is already expired/inactive on Stripe, treat as idempotent.
+            if (e.getMessage() != null && e.getMessage().toLowerCase().contains("expired")) {
+                return;
+            }
+            throw new IllegalStateException("Stripe Checkout Session expire failed: " + e.getMessage(), e);
         }
     }
 

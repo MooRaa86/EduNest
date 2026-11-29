@@ -16,6 +16,19 @@ public interface StripePaymentGateway {
     StripeCheckoutSession createCheckoutSession(StripeCheckoutRequest request);
 
     /**
+     * Retrieve the live status and hosted URL of an existing Checkout Session
+     * from Stripe so a student retrying /join can seamlessly resume an open
+     * session or recover from an expired session even if a webhook was delayed.
+     */
+    StripeCheckoutSessionStatus retrieveCheckoutSession(String sessionId);
+
+    /**
+     * Expire an open Checkout Session on Stripe (e.g. when the mentorship price
+     * changed or the student cancels an abandoned checkout).
+     */
+    void expireCheckoutSession(String sessionId);
+
+    /**
      * Verify the Stripe-Signature header against the RAW request body using the
      * configured webhook secret (com.stripe.net.Webhook.constructEvent) and
      * flatten the event to {@link StripeEventEnvelope}.
