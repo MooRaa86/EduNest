@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +71,20 @@ public class ProjectServiceImpl implements ProjectService{
         return mentorRepository.findByEmail(getCurrentUserEmail())
                 .orElseThrow(() -> new AccessDeniedException("Mentor not found"))
                 .getId();
+    }
+
+    /**
+     * Optional-filter plumbing for the PostgreSQL null-filter rule (see
+     * {@code QuizRepository#findQuizzesByMentorship}): a missing filter is
+     * expressed as a typed boolean flag, and the LIKE pattern is built here so
+     * that the bound value is always a non-null String.
+     */
+    private static boolean hasText(String value) {
+        return value != null && !value.isEmpty();
+    }
+
+    private static String likePattern(String value) {
+        return hasText(value) ? "%" + value.toLowerCase(Locale.ROOT) + "%" : "";
     }
 
     private void validateMentorshipOwnership(Long mentorShipId) {
@@ -262,7 +277,12 @@ public class ProjectServiceImpl implements ProjectService{
     public PageResponse<ProjectWithStatsResponse> getProject(String projectName, ProjectStatus status, Long msid, Pageable pageable) {
         contentReadGuard.requireMentorship(msid);
         Page<ProjectWithStatsProjection> projects =
-                projectRepository.findProjectsWithStatsByMentorship(msid, projectName, status, contentReadGuard.isStudentView(msid), pageable);
+                projectRepository.findProjectsWithStatsByMentorship(
+                        msid,
+                        hasText(projectName), likePattern(projectName),
+                        status != null, status != null ? status : ProjectStatus.DRAFT,
+                        contentReadGuard.isStudentView(msid),
+                        pageable);
 
         List<ProjectWithStatsResponse> responses = projects.getContent()
                 .stream()
