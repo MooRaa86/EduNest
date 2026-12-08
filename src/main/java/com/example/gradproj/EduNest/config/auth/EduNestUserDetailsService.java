@@ -2,7 +2,6 @@ package com.example.gradproj.EduNest.config.auth;
 
 import com.example.gradproj.EduNest.entity.users.Admin;
 import com.example.gradproj.EduNest.entity.users.Mentor;
-import com.example.gradproj.EduNest.exception.globalLogicException.globalLogicEx;
 import com.example.gradproj.EduNest.repository.users.AdminRepository;
 import com.example.gradproj.EduNest.repository.users.UserRepository;
 import com.example.gradproj.EduNest.repository.users.projection.AuthUserProjection;
@@ -40,16 +39,12 @@ public class EduNestUserDetailsService implements UserDetailsService {
                 // logged with refId, never sent to the client).
                 throw new IllegalStateException("Auth data inconsistency: account has no role assigned");
             }
-            if (Boolean.FALSE.equals(user.getEnabled())) {
-                throw new globalLogicEx("This account is not verified, request a new otp...");
-            }
-            if (Boolean.TRUE.equals(user.getDeleted())) {
-                throw new globalLogicEx("This User is deleted! Contact us..");
-            }
             String roleName = "ROLE_" + user.getRoleName();
             List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(roleName));
             return new IdentityDetails(user.getEmail(), user.getPassword(), authorities,
-                    PrincipalIdentity.Type.USER, user.getId());
+                    PrincipalIdentity.Type.USER, user.getId(),
+                    Boolean.TRUE.equals(user.getEnabled()),
+                    Boolean.TRUE.equals(user.getDeleted()));
         }
 
         // If not found in UserRepository, try AdminRepository
@@ -63,7 +58,7 @@ public class EduNestUserDetailsService implements UserDetailsService {
             String roleName = "ROLE_" + admin.getRole().getName();
             List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(roleName));
             return new IdentityDetails(admin.getEmail(), admin.getPassword(), authorities,
-                    PrincipalIdentity.Type.ADMIN, admin.getId());
+                    PrincipalIdentity.Type.ADMIN, admin.getId(), true, false);
         }
 
         throw new UsernameNotFoundException("User not found for this email : " + username);
@@ -73,12 +68,18 @@ public class EduNestUserDetailsService implements UserDetailsService {
     static final class IdentityDetails extends User {
         private final PrincipalIdentity.Type type;
         private final long id;
+        private final boolean deleted;
 
         IdentityDetails(String email, String password, Collection<? extends GrantedAuthority> authorities,
-                        PrincipalIdentity.Type type, long id) {
-            super(email, password, authorities);
+                        PrincipalIdentity.Type type, long id, boolean enabled, boolean deleted) {
+            super(email, password, enabled, true, true, true, authorities);
             this.type = type;
             this.id = id;
+            this.deleted = deleted;
+        }
+
+        boolean isAccountDeleted() {
+            return deleted;
         }
 
         PrincipalIdentity principal(String presentedEmail) {
