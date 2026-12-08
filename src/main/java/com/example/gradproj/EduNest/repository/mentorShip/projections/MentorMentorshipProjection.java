@@ -1,7 +1,9 @@
 package com.example.gradproj.EduNest.repository.mentorShip.projections;
 
+import java.util.UUID;
+
 public interface MentorMentorshipProjection {
-    Long getId();
+    UUID getId();
     String getName();
     String getCoverImageUrl();
 }
