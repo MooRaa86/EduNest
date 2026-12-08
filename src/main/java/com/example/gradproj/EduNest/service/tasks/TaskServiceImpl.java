@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.List;
 
@@ -53,6 +54,20 @@ public class TaskServiceImpl implements TaskService {
         if (!mentorShipRepository.existsByIdAndMentor_Email(mentorShipId, email)) {
             throw new AccessDeniedException("You are not authorized to access this mentorship");
         }
+    }
+
+    /**
+     * Optional-filter plumbing for the PostgreSQL null-filter rule (see
+     * {@code QuizRepository#findQuizzesByMentorship}): a missing filter is
+     * expressed as a typed boolean flag, and the LIKE pattern is built here so
+     * that the bound value is always a non-null String.
+     */
+    private static boolean hasText(String value) {
+        return value != null && !value.isEmpty();
+    }
+
+    private static String likePattern(String value) {
+        return hasText(value) ? "%" + value.toLowerCase(Locale.ROOT) + "%" : "";
     }
 
     private Task validateMentorOwnershipAndGetTask(Long taskId, String email) {
@@ -246,7 +261,11 @@ public class TaskServiceImpl implements TaskService {
     @Override
     public PageResponse<TaskResponse> getTasks(String taskName, TaskStatus status, Long msid, Pageable pageable) {
         contentReadGuard.requireMentorship(msid);
-        Page<Task> tasks = taskRepository.findTasksByMentorship(msid, taskName, status, contentReadGuard.isStudentView(msid), pageable);
+        Page<Task> tasks = taskRepository.findTasksByMentorship(
+                msid,
+                hasText(taskName), likePattern(taskName),
+                status != null, status != null ? status : TaskStatus.DRAFT,
+                contentReadGuard.isStudentView(msid), pageable);
         List<TaskResponse> taskDTOs = tasks.getContent().stream()
                 .map(task -> TaskResponse.builder()
                         .id(task.getPublicId())

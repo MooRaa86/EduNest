@@ -68,16 +68,24 @@ List<Task> findByWeek_Mentorship_Id(Long mentorshipId);
     """)
     TaskDashboardProjection getDashboardStats(@Param("mentorshipId") Long mentorshipId);
 
+    /**
+     * Optional-filter list query. Filters use typed boolean flags + a
+     * pre-built LIKE pattern (never {@code :param IS NULL} / nullable
+     * {@code CONCAT}) — see the PostgreSQL null-filter rule documented in
+     * {@code QuizRepository#findQuizzesByMentorship}.
+     */
     @Query("""
     SELECT t FROM Task t
     WHERE t.week.mentorship.id = :msid
-      AND (:taskName IS NULL OR LOWER(t.title) LIKE LOWER(CONCAT('%', :taskName, '%')))
-      AND (:status IS NULL OR t.status = :status)
+      AND (:hasTaskName = false OR LOWER(t.title) LIKE :taskNamePattern)
+      AND (:hasStatus = false OR t.status = :status)
       AND (:studentView = false OR t.status IN (com.example.gradproj.EduNest.enums.tasks.TaskStatus.PUBLISHED, com.example.gradproj.EduNest.enums.tasks.TaskStatus.CLOSED))
 """)
     Page<Task> findTasksByMentorship(
             @Param("msid") Long msid,
-            @Param("taskName") String taskName,
+            @Param("hasTaskName") boolean hasTaskName,
+            @Param("taskNamePattern") String taskNamePattern,
+            @Param("hasStatus") boolean hasStatus,
             @Param("status") TaskStatus status,
             @Param("studentView") boolean studentView,
             Pageable pageable

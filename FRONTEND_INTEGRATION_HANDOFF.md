@@ -65,7 +65,7 @@ This section highlights the critical breaking changes, authentication migrations
 | 1 | **JWT Delivery** | **EB-11** (PR #35) | JWT is now delivered via the HTTP `Authorization` response header (`Bearer <token>`). The body echo `apiResponse.jwt` is a temporary compatibility flag (`app.auth.return-token-in-body=true`) and will be disabled. | **Immediately update login interceptors** to read the token from `response.headers['authorization']`. Send outgoing requests with `Authorization: Bearer <token>`. |
 | 2 | **Unified Error Envelope** | **EB-12** (PR #25) | All errors from all backend producers (REST controllers, security entry points, filter rejections) conform to the `ApiError` envelope. `errorCode` is a fixed enum from `ApiErrorCode`. Legacy HTTP 409 leaks and raw MySQL error strings are abolished. | **Branch on `error.response.data.errorCode`** rather than HTTP status alone. Render `error.response.data.message` directly in UI notifications. |
 | 3 | **Password Reset Flow** | **EB-14** (PR #30) | Converted from a single OTP submission to an atomic 3-step token exchange. `POST /forget-password/verify-otp` returns a single-use, 15-minute `resetToken`. | **Update UI into 3 distinct views/steps:** Request OTP (`POST /forget-password`) → Verify OTP to capture `resetToken` (`POST /forget-password/verify-otp`) → Submit `resetToken` + `newPassword` (`POST /forget-password/reset`). |
-| 4 | **Rate Limiting & Lockout** | **EB-15** (PR #31) | 8 requests/min per bucket; **5 consecutive failed logins triggers a 5-minute account lockout** (HTTP 429 `ERR_ACCOUNT_LOCKED`). Canonical byte-identical 401 `ERR_INVALID_CREDENTIALS` for all failed logins. | **Handle HTTP 429:** Parse the `Retry-After` header (seconds remaining) and show a countdown timer disable state on the login button. |
+| 4 | **Rate Limiting & Lockout** | **EB-15** (PR #31) | 8 requests/min per bucket; **5 consecutive failed logins triggers a 5-minute account lockout** (HTTP 429 `ERR_ACCOUNT_LOCKED`). Canonical byte-identical 401 `ERR_INVALID_CREDENTIALS` for wrong credentials; correct-password deactivated/deleted accounts get a clear 403 (`ERR_ACCOUNT_DEACTIVATED` / `ERR_ACCOUNT_DELETED`). | **Handle HTTP 429:** Parse the `Retry-After` header (seconds remaining) and show a countdown timer disable state on the login button. |
 | 5 | **Upload Access & Private Files** | **EB-28** (PR #23) | Static access to `/uploads/submissions/**`, `task-attachment`, and `project-attachment` returns HTTP 403 `denyAll`. Only 4 public image folders are statically served. | **Do not link directly to static paths for private work.** Route all submission and attachment views through the authenticated `/files/**` gateway with the JWT header. |
 | 6 | **Upload Validation & 5MB Cap** | **EB-29** (PR #33) & **EB-87** | Image uploads strictly capped at 5 MB (documents at 10 MB). Server inspects magic bytes and performs JDK decode. WebP supported for avatars/covers; GIF/BMP rejected with 400; **SVG prohibited**. | **Enforce client-side file picker guards:** `file.size <= 5242880` bytes for images, and disallow `.gif`, `.bmp`, `.svg` files before upload. |
 | 7 | **Mentorship Explore Pricing** | **EB-59** (PR #76) | Explore price filter evaluates calculated *effective discounted price* (`price * (1 - discount/100)`) instead of raw base price. Wildcard characters (`%`, `_`) are safely escaped. | **Align UI price sliders** with actual payable pricing. Display original price with strikethrough and highlighted effective price. |
@@ -274,7 +274,8 @@ EduNest utilizes stateless **JSON Web Tokens (JWT)** signed via HMAC-SHA256 (`HS
 - **Rate Limit:** **8 requests per minute** per `IP + Bucket + Email`.
 - **Account Lockout:** **5 consecutive failed login attempts** triggers a **5-minute (300s) account lockout**.
 - **Response:** HTTP 429 `ERR_ACCOUNT_LOCKED` accompanied by `Retry-After: <seconds>` header.
-- **Canonical 401:** Returns byte-identical `ERR_INVALID_CREDENTIALS` for wrong passwords, missing users, unverified accounts, or deleted accounts.
+- **Canonical 401:** Returns byte-identical `ERR_INVALID_CREDENTIALS` for wrong passwords and missing users.
+- **Account-state 403 (only after a correct password):** `ERR_ACCOUNT_DEACTIVATED` (deactivated or not yet verified) or `ERR_ACCOUNT_DELETED` (deleted). Show the message and point the user to `/api/v1/register/send-otp` + `/api/v1/register/verify-user` (deactivated) or `/api/v1/register/restore` + `/api/v1/register/confirm-restore` (deleted).
 
 ---
 
@@ -328,7 +329,9 @@ Every error response produced by the backend adheres strictly to the `ApiError` 
 |:---|:---:|:---|:---|
 | `ERR_UNAUTHENTICATED` | 401 | Missing `Authorization` header on protected route | `"Authentication required. Please log in."` |
 | `ERR_INVALID_TOKEN` | 401 | Expired, tampered, or deactivated JWT | `"Invalid JWT token, please login again"` |
-| `ERR_INVALID_CREDENTIALS` | 401 | Invalid email, wrong password, or unverified account | `"Invalid email or password."` |
+| `ERR_INVALID_CREDENTIALS` | 401 | Invalid email or wrong password | `"Invalid email or password."` |
+| `ERR_ACCOUNT_DEACTIVATED` | 403 | Correct password, but the account is deactivated or not yet verified | `"Your account is deactivated or not yet verified. Request a verification code and verify your email to reactivate it."` |
+| `ERR_ACCOUNT_DELETED` | 403 | Correct password, but the account is soft-deleted | `"This account has been deleted. Restore it before logging in."` |
 | `ERR_FORBIDDEN` | 403 | Insufficient role or failed course-level ownership guard | `"You do not have permission to access this resource."` |
 | `ERR_VALIDATION` | 400 | Spring Bean Validation failure (`@Valid`) | `"Please check the submitted fields."` (accompanied by `fields` map) |
 | `ERR_UNKNOWN_FIELD` | 400 | Undeclared JSON property sent in production profile | `"Field 'xyz' is not allowed."` (includes `invalidField` and `allowedFields`) |

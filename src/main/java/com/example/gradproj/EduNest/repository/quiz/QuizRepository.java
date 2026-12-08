@@ -58,6 +58,16 @@ public interface QuizRepository extends JpaRepository<Quiz, Long> {
      * projection restores database-level pagination and eliminates the
      * per-row submissions navigation. No to-many fetch join on a pageable
      * query.
+     *
+     * <p><b>PostgreSQL null-filter rule (EB-59 precedent, 588b73cd):</b> never
+     * write {@code (:param IS NULL OR ...)} or feed a nullable value into
+     * {@code LOWER(CONCAT('%', :param, '%'))}. Hibernate 6.6 cannot statically
+     * type that expression, so it resolves the type at bind time — a
+     * {@code null} is then bound as {@code bytea} and PostgreSQL rejects the
+     * whole statement with {@code 42883 function lower(bytea) does not exist}
+     * (H2 fails to catch this). Optional filters are therefore typed boolean
+     * flags plus an already-built LIKE pattern supplied by the service, so no
+     * parameter is ever null.</p>
      */
     @Query(value = """
     SELECT q.publicId as publicId, q.title as title, q.durationMinutes as durationMinutes,
@@ -66,27 +76,30 @@ public interface QuizRepository extends JpaRepository<Quiz, Long> {
     FROM Quiz q
     LEFT JOIN q.submissions s
     WHERE q.week.mentorship.id = :mentorshipId
-      AND (:quizName IS NULL OR LOWER(q.title) LIKE LOWER(CONCAT('%', :quizName, '%')))
-      AND (:status IS NULL OR q.status = :status)
+      AND (:hasQuizName = false OR LOWER(q.title) LIKE :quizNamePattern)
+      AND (:hasStatus = false OR q.status = :status)
     GROUP BY q.id, q.publicId, q.title, q.durationMinutes, q.description, q.status, q.closeAt
     ORDER BY q.id
     """,
     countQuery = """
     SELECT COUNT(q) FROM Quiz q
     WHERE q.week.mentorship.id = :mentorshipId
-      AND (:quizName IS NULL OR LOWER(q.title) LIKE LOWER(CONCAT('%', :quizName, '%')))
-      AND (:status IS NULL OR q.status = :status)
+      AND (:hasQuizName = false OR LOWER(q.title) LIKE :quizNamePattern)
+      AND (:hasStatus = false OR q.status = :status)
     """)
     Page<QuizListRow> findQuizzesByMentorship(
             @Param("mentorshipId") Long mentorshipId,
-            @Param("quizName") String quizName,
+            @Param("hasQuizName") boolean hasQuizName,
+            @Param("quizNamePattern") String quizNamePattern,
+            @Param("hasStatus") boolean hasStatus,
             @Param("status") QuizStatus status,
             Pageable pageable
     );
 
     /**
      * EB-60 / P4-11 — F2: student variant of {@link #findQuizzesByMentorship};
-     * keeps the DRAFT exclusion of the previous entity query.
+     * keeps the DRAFT exclusion of the previous entity query. Same
+     * PostgreSQL null-filter rule as the mentor variant above.
      */
     @Query(value = """
     SELECT q.publicId as publicId, q.title as title, q.durationMinutes as durationMinutes,
@@ -95,22 +108,24 @@ public interface QuizRepository extends JpaRepository<Quiz, Long> {
     FROM Quiz q
     LEFT JOIN q.submissions s
     WHERE q.week.mentorship.id = :mentorshipId
-      AND (:quizName IS NULL OR LOWER(q.title) LIKE LOWER(CONCAT('%', :quizName, '%')))
+      AND (:hasQuizName = false OR LOWER(q.title) LIKE :quizNamePattern)
       AND q.status != 'DRAFT'
-      AND (:status IS NULL OR q.status = :status)
+      AND (:hasStatus = false OR q.status = :status)
     GROUP BY q.id, q.publicId, q.title, q.durationMinutes, q.description, q.status, q.closeAt
     ORDER BY q.id
     """,
     countQuery = """
     SELECT COUNT(q) FROM Quiz q
     WHERE q.week.mentorship.id = :mentorshipId
-      AND (:quizName IS NULL OR LOWER(q.title) LIKE LOWER(CONCAT('%', :quizName, '%')))
+      AND (:hasQuizName = false OR LOWER(q.title) LIKE :quizNamePattern)
       AND q.status != 'DRAFT'
-      AND (:status IS NULL OR q.status = :status)
+      AND (:hasStatus = false OR q.status = :status)
     """)
     Page<QuizListRow> findStudentQuizzesByMentorship(
             @Param("mentorshipId") Long mentorshipId,
-            @Param("quizName") String quizName,
+            @Param("hasQuizName") boolean hasQuizName,
+            @Param("quizNamePattern") String quizNamePattern,
+            @Param("hasStatus") boolean hasStatus,
             @Param("status") QuizStatus status,
             Pageable pageable
     );

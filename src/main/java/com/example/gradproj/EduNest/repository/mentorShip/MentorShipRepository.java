@@ -120,7 +120,7 @@ public interface MentorShipRepository extends JpaRepository<MentorShip, Long> {
     AdminDashboardCardsProjection getAdminDashboardCards();
 
     @Query("""
-    SELECT m.id AS id, m.title AS name, m.coverImageUrl AS coverImageUrl
+    SELECT m.publicId AS id, m.title AS name, m.coverImageUrl AS coverImageUrl
     FROM MentorShip m
     WHERE m.mentor.email = :email
 """)

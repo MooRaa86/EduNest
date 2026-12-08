@@ -1,5 +1,6 @@
 package com.example.gradproj.EduNest.security.probes;
 
+import com.example.gradproj.EduNest.exception.AccountStateException;
 import com.example.gradproj.EduNest.repository.users.UserRepository;
 import com.example.gradproj.EduNest.config.auth.PrincipalIdentity;
 import com.example.gradproj.EduNest.service.jwt.JwtService;
@@ -8,7 +9,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.MediaType;
@@ -75,9 +75,13 @@ class PrincipalIdentityBaselineTest extends ProdChainIntegrationTestBase {
         user.setEnabled(false);
         users.saveAndFlush(user);
 
+        // Correct password + disabled account: the provider now reports the
+        // account state instead of folding it into a generic 401. It must not
+        // fall back to the colliding admin identity either.
         assertThatThrownBy(() -> authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, "probe-password")))
-                .isInstanceOf(BadCredentialsException.class);
+                .isInstanceOf(AccountStateException.class)
+                .hasMessageContaining("deactivated");
     }
 
     @Test

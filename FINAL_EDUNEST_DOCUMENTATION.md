@@ -3677,6 +3677,11 @@ Step 5: Frontend Receives Response
     Frontend: Clear form
     Frontend: Keep user on login page
 
+  If 403 (account state, only after a correct password):
+    Frontend: Show ERR_ACCOUNT_DEACTIVATED message + link to the OTP activation flow
+    Frontend: Or show ERR_ACCOUNT_DELETED message + link to the restore-account flow
+    Frontend: Keep user on login page
+
 Step 6: Token Interceptor Setup
   Frontend → Axios: Register request interceptor
   Axios: On every subsequent request:
