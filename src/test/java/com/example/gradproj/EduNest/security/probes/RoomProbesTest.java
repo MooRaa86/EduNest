@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -69,5 +70,23 @@ class RoomProbesTest extends ProdChainIntegrationTestBase {
 		mockMvc.perform(get("/api/v1/chat-room/{roomId}/messages", room.getPublicId())
 						.header("Authorization", auth.authToken(ENROLLED_NOT_JOINED, AuthFixture.STUDENT)))
 				.andExpect(status().isOk());
+	}
+
+	/**
+	 * Public-identifier contract: the mentor mentorship picker used when creating
+	 * a chat room must expose the mentorship public UUID, matching the UUID path
+	 * variable accepted by {@code POST /api/v1/chat-room/create/{mentorshipId}}.
+	 * Regression guard: the query previously projected the internal numeric id.
+	 */
+	@Test
+	@DisplayName("chat-room mentor mentorships expose public UUID ids, never numeric ids")
+	void mentorMentorshipsExposePublicUuid() throws Exception {
+		var chain = auth.mentorship("probe-room-uuid-mentor@example.org", Status.ACTIVE);
+
+		mockMvc.perform(get("/api/v1/chat-room/mentor/mentorships")
+						.header("Authorization", auth.authToken(chain.mentor().getEmail(), AuthFixture.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.apiResponse.mentorships[0].id")
+						.value(chain.mentorship().getPublicId().toString()));
 	}
 }
