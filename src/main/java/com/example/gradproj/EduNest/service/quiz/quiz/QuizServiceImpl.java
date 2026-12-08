@@ -31,6 +31,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -209,6 +210,20 @@ public class QuizServiceImpl implements QuizService {
                 .build();
     }
 
+    /**
+     * Optional-filter plumbing for the PostgreSQL null-filter rule (see
+     * {@code QuizRepository#findQuizzesByMentorship}): a missing filter is
+     * expressed as a typed boolean flag, and the LIKE pattern is built here so
+     * that the bound value is always a non-null String.
+     */
+    private static boolean hasText(String value) {
+        return value != null && !value.isEmpty();
+    }
+
+    private static String likePattern(String value) {
+        return hasText(value) ? "%" + value.toLowerCase(Locale.ROOT) + "%" : "";
+    }
+
     @Override
     public PageResponse<QuizResponseDTO> getQuizzes(String quizName, QuizStatus status, Long msid, Pageable pageable) {
         String email = securityService.getCurrentUserEmail();
@@ -222,7 +237,11 @@ public class QuizServiceImpl implements QuizService {
         // previous query fetch-joined the LAZY submissions bag under a Page,
         // which forced Hibernate into in-memory pagination (HHH000104) and
         // the mapping loop then navigated each quiz's submissions.
-        Page<QuizRepository.QuizListRow> quizzes = quizRepository.findQuizzesByMentorship(msid, quizName, status, pageable);
+        Page<QuizRepository.QuizListRow> quizzes = quizRepository.findQuizzesByMentorship(
+                msid,
+                hasText(quizName), likePattern(quizName),
+                status != null, status != null ? status : QuizStatus.DRAFT,
+                pageable);
 
         List<QuizResponseDTO> quizDTOs = quizzes.getContent().stream()
                 .map(this::toQuizResponseDto)
@@ -249,7 +268,11 @@ public class QuizServiceImpl implements QuizService {
 
         // EB-60 / P4-11 — F2: same projection shape as the mentor list (see
         // getQuizzes); DRAFT exclusion preserved by the repository query.
-        Page<QuizRepository.QuizListRow> quizzes = quizRepository.findStudentQuizzesByMentorship(msid, quizName, status, pageable);
+        Page<QuizRepository.QuizListRow> quizzes = quizRepository.findStudentQuizzesByMentorship(
+                msid,
+                hasText(quizName), likePattern(quizName),
+                status != null, status != null ? status : QuizStatus.DRAFT,
+                pageable);
 
         List<QuizResponseDTO> quizDTOs = quizzes.getContent().stream()
                 .map(this::toQuizResponseDto)
@@ -351,8 +374,8 @@ public class QuizServiceImpl implements QuizService {
         Pageable pageable = PaginationPolicy.ofClamped(page, size);
         // EB-60 / P4-11 — F2: projection rows (see getQuizzes); mentor overview
         // keeps DRAFT quizzes visible (no status filter), like the old query.
-        Page<QuizRepository.QuizListRow> allQuizzes =
-                quizRepository.findQuizzesByMentorship(mentorShipId, null, null, pageable);
+        Page<QuizRepository.QuizListRow> allQuizzes = quizRepository.findQuizzesByMentorship(
+                mentorShipId, false, "", false, QuizStatus.DRAFT, pageable);
         List<QuizOverviewDto> quizOverviewDtos = allQuizzes.stream()
                 .map(this::toQuizOverviewDto)
                 .toList();
