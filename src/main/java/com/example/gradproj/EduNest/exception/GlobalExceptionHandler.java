@@ -207,6 +207,16 @@ public class GlobalExceptionHandler {
         return build(req, HttpStatus.UNAUTHORIZED, ApiErrorCode.ERR_INVALID_CREDENTIALS, "Invalid email or password.");
     }
 
+    /**
+     * Deactivated / deleted account state, raised ONLY after the password has
+     * been verified (see {@code EduNestAuthenticationProvider}). Credentials
+     * are valid, so this is an authorization outcome, not a bad-password 401.
+     */
+    @ExceptionHandler(AccountStateException.class)
+    public ResponseEntity<ApiError> handleAccountState(HttpServletRequest req, AccountStateException ex) {
+        return build(req, HttpStatus.FORBIDDEN, ex.getErrorCode(), ex.getMessage());
+    }
+
     /* ============ data-layer exceptions (identifiers stripped, per EB-12 sanitize policy) ============ */
 
     @ExceptionHandler(EntityNotFoundException.class)
