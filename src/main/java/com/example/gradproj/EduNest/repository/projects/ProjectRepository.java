@@ -69,6 +69,12 @@ public interface ProjectRepository extends JpaRepository<Project,Long> {
     """)
     ProjectDashboardProjection getDashboardStats(@Param("mentorshipId") Long mentorshipId);
 
+    /**
+     * Optional-filter list query. Filters use typed boolean flags + a
+     * pre-built LIKE pattern (never {@code :param IS NULL} / nullable
+     * {@code CONCAT}) — see the PostgreSQL null-filter rule documented in
+     * {@code QuizRepository#findQuizzesByMentorship}.
+     */
     @Query("""
     SELECT
         p.publicId                    AS id,
@@ -91,15 +97,17 @@ public interface ProjectRepository extends JpaRepository<Project,Long> {
     LEFT JOIN Enrollment e  ON e.mentorShip.id = m.id
     LEFT JOIN ProjectSubmission ps ON ps.project.id = p.id
     WHERE p.week.mentorship.id = :msid
-      AND (:projectName IS NULL OR LOWER(p.title) LIKE LOWER(CONCAT('%', :projectName, '%')))
-      AND (:status IS NULL OR p.status = :status)
+      AND (:hasProjectName = false OR LOWER(p.title) LIKE :projectNamePattern)
+      AND (:hasStatus = false OR p.status = :status)
       AND (:studentView = false OR p.status IN (com.example.gradproj.EduNest.enums.project.ProjectStatus.PUBLISHED, com.example.gradproj.EduNest.enums.project.ProjectStatus.CLOSED))
     GROUP BY p.publicId, p.title, p.goal, p.brief, p.descriptionUrl, p.uploadedAttachmentPath,
              p.startAt, p.endAt, p.points, p.status, p.week.publicId, p.createdAt
     """)
     Page<ProjectWithStatsProjection> findProjectsWithStatsByMentorship(
             @Param("msid") Long msid,
-            @Param("projectName") String projectName,
+            @Param("hasProjectName") boolean hasProjectName,
+            @Param("projectNamePattern") String projectNamePattern,
+            @Param("hasStatus") boolean hasStatus,
             @Param("status") ProjectStatus status,
             @Param("studentView") boolean studentView,
             Pageable pageable
