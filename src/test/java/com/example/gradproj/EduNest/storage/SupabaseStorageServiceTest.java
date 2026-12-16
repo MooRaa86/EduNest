@@ -243,6 +243,8 @@ class SupabaseStorageServiceTest {
         assertThat(SupabaseStorageService.normalizeKey("uploads/submissions/task.pdf")).isEqualTo("submissions/task.pdf");
         assertThat(SupabaseStorageService.normalizeKey("/uploads/submissions/task.pdf")).isEqualTo("submissions/task.pdf");
         assertThat(SupabaseStorageService.normalizeKey("uploads\\task-attachment\\file.docx")).isEqualTo("task-attachment/file.docx");
+        assertThat(SupabaseStorageService.normalizeKey("/app/uploads/submissions/task.pdf")).isEqualTo("submissions/task.pdf");
+        assertThat(SupabaseStorageService.normalizeKey("C:\\app\\uploads\\project-attachment\\file.zip")).isEqualTo("project-attachment/file.zip");
         assertThat(SupabaseStorageService.normalizeKey(null)).isNull();
     }
 }

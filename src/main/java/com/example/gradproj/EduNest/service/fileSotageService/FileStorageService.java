@@ -413,32 +413,22 @@ public class FileStorageService {
             return;
         }
 
-        if (supabaseStorageService.isConfigured()) {
-            String key = SupabaseStorageService.normalizeKey(relativePath);
-            supabaseStorageService.deletePrivate(key);
-        }
-
-        String cleanPath = relativePath;
-        if (cleanPath.startsWith(baseDir + "/") || cleanPath.startsWith(baseDir + "\\")) {
-            cleanPath = cleanPath.substring(baseDir.length() + 1);
-        }
-
-        Path targetPath;
-        try {
-            targetPath = resolvedBaseDir.resolve(cleanPath).normalize();
-        } catch (Exception e) {
-            log.error("Invalid path format for deletion: {}", relativePath);
-            throw new SecurityException("Invalid file path format");
-        }
-
-        if (!targetPath.startsWith(resolvedBaseDir)) {
+        UploadPathResolver.ResolvedPath resolved = UploadPathResolver.resolve(relativePath, baseDir, resolvedBaseDir);
+        if (resolved == null) {
             log.warn("Path traversal attempt in deleteFile blocked: {}", relativePath);
             throw new SecurityException("Invalid file path for deletion");
         }
-
+        Path targetPath = resolved.target();
         if (targetPath.equals(resolvedBaseDir)) {
             log.warn("Attempted to delete base directory blocked");
             throw new SecurityException("Cannot delete base directory");
+        }
+
+        if (supabaseStorageService.isConfigured()) {
+            String key = resolved.key();
+            if (key != null && !key.isBlank()) {
+                supabaseStorageService.deletePrivate(key);
+            }
         }
 
         try {

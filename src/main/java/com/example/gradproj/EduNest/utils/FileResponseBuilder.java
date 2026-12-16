@@ -22,9 +22,7 @@ public class FileResponseBuilder {
         String contentType = Files.probeContentType(filePath);
         MediaType mediaType = parseMediaType(contentType);
 
-        boolean safeInline = mediaType.getType().equalsIgnoreCase("image")
-                || mediaType.equals(MediaType.APPLICATION_PDF)
-                || mediaType.equals(MediaType.TEXT_PLAIN);
+        boolean safeInline = isSafeInline(mediaType);
 
         ContentDisposition disposition = (!download && safeInline)
                 ? ContentDisposition.inline().filename(filePath.getFileName().toString()).build()
@@ -63,13 +61,23 @@ public class FileResponseBuilder {
         }
     }
 
-    private static MediaType parseMediaType(String contentType) {
+    public static MediaType parseMediaType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
         try {
-            return contentType != null 
-                    ? MediaType.parseMediaType(contentType)
-                    : MediaType.APPLICATION_OCTET_STREAM;
+            return MediaType.parseMediaType(contentType);
         } catch (Exception e) {
             return MediaType.APPLICATION_OCTET_STREAM;
         }
+    }
+
+    public static boolean isSafeInline(MediaType mediaType) {
+        if (mediaType == null) {
+            return false;
+        }
+        return mediaType.getType().equalsIgnoreCase("image")
+                || mediaType.equals(MediaType.APPLICATION_PDF)
+                || mediaType.equals(MediaType.TEXT_PLAIN);
     }
 }
