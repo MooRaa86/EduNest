@@ -15,7 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockMultipartFile;
@@ -229,6 +231,128 @@ class SupabaseStorageIntegrationTest {
         verify(s3Client).getObject(captor.capture());
         assertThat(captor.getValue().bucket()).isEqualTo("edunest-private");
         assertThat(captor.getValue().key()).isEqualTo("submissions/task-sub-1-2.pdf");
+    }
+
+    @Test
+    @DisplayName("FileController streams absolute stored path saved under absolute upload root from S3")
+    void testFileController_ServeFromS3_AbsoluteStoredPath() {
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().build());
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "submission.pdf", "application/pdf", VALID_PDF
+        );
+        String storedPath = fileStorageService.saveFile("submissions", "task", 30L, 40L, file);
+        assertThat(Path.of(storedPath).isAbsolute()).isTrue();
+
+        ArgumentCaptor<PutObjectRequest> putCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(putCaptor.capture(), any(RequestBody.class));
+        String uploadedKey = putCaptor.getValue().key();
+
+        when(fileAccessService.authorizeTaskSubmission(103L)).thenReturn(storedPath);
+
+        GetObjectResponse meta = GetObjectResponse.builder()
+                .contentType("application/pdf")
+                .contentLength((long) VALID_PDF.length)
+                .build();
+        ResponseInputStream<GetObjectResponse> s3Stream = new ResponseInputStream<>(
+                meta, AbortableInputStream.create(new ByteArrayInputStream(VALID_PDF)));
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(s3Stream);
+
+        ResponseEntity<Resource> response = fileController.serveTaskSubmission(103L, false);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("application/pdf");
+        assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("inline");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).isEqualTo("default-src 'none'");
+
+        ArgumentCaptor<GetObjectRequest> getCaptor = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3Client).getObject(getCaptor.capture());
+        assertThat(getCaptor.getValue().bucket()).isEqualTo("edunest-private");
+        assertThat(getCaptor.getValue().key()).isEqualTo(uploadedKey);
+        assertThat(getCaptor.getValue().key()).startsWith("submissions/task-");
+    }
+
+    @Test
+    @DisplayName("FileStorageService deletes absolute stored path from S3 using root-relative object key")
+    void testFileStorageService_DeleteAbsoluteStoredPath() {
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().build());
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "submission.pdf", "application/pdf", VALID_PDF
+        );
+        String storedPath = fileStorageService.saveFile("submissions", "task", 50L, 60L, file);
+        assertThat(Path.of(storedPath).isAbsolute()).isTrue();
+
+        ArgumentCaptor<PutObjectRequest> putCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(putCaptor.capture(), any(RequestBody.class));
+        String uploadedKey = putCaptor.getValue().key();
+
+        fileStorageService.deleteFile(storedPath);
+
+        ArgumentCaptor<DeleteObjectRequest> deleteCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3Client).deleteObject(deleteCaptor.capture());
+        assertThat(deleteCaptor.getValue().bucket()).isEqualTo("edunest-private");
+        assertThat(deleteCaptor.getValue().key()).isEqualTo(uploadedKey);
+    }
+
+    @Test
+    @DisplayName("FileController falls back to octet-stream and attachment for malformed S3 content type")
+    void testFileController_ServeFromS3_MalformedContentType() {
+        String dbPath = "uploads/submissions/task-sub-1-2.pdf";
+        when(fileAccessService.authorizeTaskSubmission(104L)).thenReturn(dbPath);
+
+        GetObjectResponse meta = GetObjectResponse.builder()
+                .contentType("not/a/valid/mime/type")
+                .contentLength(5L)
+                .build();
+        ResponseInputStream<GetObjectResponse> s3Stream = new ResponseInputStream<>(
+                meta, AbortableInputStream.create(new ByteArrayInputStream("bytes".getBytes(StandardCharsets.UTF_8))));
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(s3Stream);
+
+        ResponseEntity<Resource> response = fileController.serveTaskSubmission(104L, false);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
+        assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("attachment");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).isEqualTo("default-src 'none'");
+    }
+
+    @Test
+    @DisplayName("FileController download=true forces attachment disposition for S3 objects")
+    void testFileController_ServeFromS3_DownloadTrue() {
+        String dbPath = "uploads/submissions/task-sub-1-2.pdf";
+        when(fileAccessService.authorizeTaskSubmission(105L)).thenReturn(dbPath);
+
+        GetObjectResponse meta = GetObjectResponse.builder()
+                .contentType("application/pdf")
+                .contentLength(5L)
+                .build();
+        ResponseInputStream<GetObjectResponse> s3Stream = new ResponseInputStream<>(
+                meta, AbortableInputStream.create(new ByteArrayInputStream("bytes".getBytes(StandardCharsets.UTF_8))));
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(s3Stream);
+
+        ResponseEntity<Resource> response = fileController.serveTaskSubmission(105L, true);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("attachment");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+    }
+
+    @Test
+    @DisplayName("FileController maps rejected S3 key to 404 instead of 500")
+    void testFileController_ServeFromS3_RejectedKeyReturnsNotFound() {
+        when(fileAccessService.authorizeTaskSubmission(106L)).thenReturn("admin/avatar.jpg");
+
+        ResponseEntity<Resource> response = fileController.serveTaskSubmission(106L, false);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verifyNoInteractions(s3Client);
     }
 
     @Test

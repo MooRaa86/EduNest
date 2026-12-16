@@ -90,6 +90,11 @@ public interface SupabaseStorageService {
         }
         if (clean.startsWith("uploads/")) {
             clean = clean.substring("uploads/".length());
+        } else {
+            int uploadsIdx = clean.indexOf("/uploads/");
+            if (uploadsIdx >= 0) {
+                clean = clean.substring(uploadsIdx + "/uploads/".length());
+            }
         }
         return clean;
     }

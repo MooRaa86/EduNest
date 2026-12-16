@@ -1,6 +1,7 @@
 package com.example.gradproj.EduNest.controller.file;
 
 import com.example.gradproj.EduNest.service.fileSotageService.FileAccessService;
+import com.example.gradproj.EduNest.service.fileSotageService.UploadPathResolver;
 import com.example.gradproj.EduNest.service.storage.SupabaseStorageService;
 import com.example.gradproj.EduNest.utils.FileResponseBuilder;
 import io.swagger.v3.oas.annotations.Operation;
@@ -159,18 +160,13 @@ public class FileController {
                 return badRequest();
             }
 
-            Path storedPath = Path.of(filePath.replace("\\", "/"));
-            Path configuredRoot = Path.of(baseDir.replace("\\", "/")).normalize();
-            Path targetPath;
-            if (storedPath.isAbsolute()) {
-                targetPath = storedPath.normalize();
-            } else {
-                Path normalizedStoredPath = storedPath.normalize();
-                if (!configuredRoot.isAbsolute() && normalizedStoredPath.startsWith(configuredRoot)) {
-                    normalizedStoredPath = configuredRoot.relativize(normalizedStoredPath);
-                }
-                targetPath = resolvedBaseDir.resolve(normalizedStoredPath).normalize();
+            UploadPathResolver.ResolvedPath resolved = UploadPathResolver.resolve(filePath, baseDir, resolvedBaseDir);
+            if (resolved == null) {
+                log.warn("Path traversal blocked: {}", filePath);
+                return badRequest();
             }
+            Path targetPath = resolved.target();
+            String s3Key = resolved.key();
 
             log.debug("Original DB path: {}", filePath);
             log.debug("Resolved target path: {}", targetPath);
@@ -187,28 +183,31 @@ public class FileController {
 
             if (!Files.exists(targetPath) || !Files.isReadable(targetPath)) {
                 if (supabaseStorageService.isConfigured()) {
-                    String s3Key = SupabaseStorageService.normalizeKey(filePath);
+                    if (s3Key == null || s3Key.isBlank()) {
+                        log.warn("Empty S3 object key for stored path: {}", filePath);
+                        return ResponseEntity.notFound().build();
+                    }
                     log.debug("Attempting to serve file from S3: bucket={}, key={}", supabaseStorageService.getPrivateBucket(), s3Key);
                     try {
                         ResponseInputStream<GetObjectResponse> s3Stream = supabaseStorageService.downloadPrivate(s3Key);
                         GetObjectResponse s3Meta = s3Stream.response();
 
                         String fileName = Path.of(s3Key).getFileName().toString();
-                        String contentType = s3Meta.contentType();
-                        if (contentType == null || contentType.isBlank()) {
-                            contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
-                        }
+                        MediaType mediaType = FileResponseBuilder.parseMediaType(s3Meta.contentType());
 
                         HttpHeaders headers = new HttpHeaders();
-                        headers.setContentType(MediaType.parseMediaType(contentType));
+                        headers.setContentType(mediaType);
                         if (s3Meta.contentLength() != null) {
                             headers.setContentLength(s3Meta.contentLength());
                         }
                         headers.setContentDisposition(
-                                ContentDisposition.builder(download ? "attachment" : "inline")
+                                ContentDisposition.builder(!download && FileResponseBuilder.isSafeInline(mediaType) ? "inline" : "attachment")
                                         .filename(fileName)
                                         .build()
                         );
+                        headers.set(HttpHeaders.CACHE_CONTROL, "no-store");
+                        headers.set("X-Content-Type-Options", "nosniff");
+                        headers.set("Content-Security-Policy", "default-src 'none'");
 
                         return ResponseEntity.ok()
                                 .headers(headers)
@@ -224,6 +223,9 @@ public class FileController {
                         }
                         log.error("S3 error serving file: {}", s3Key, e);
                         return ResponseEntity.internalServerError().build();
+                    } catch (SecurityException e) {
+                        log.warn("Invalid S3 object key: {}", s3Key, e);
+                        return ResponseEntity.notFound().build();
                     }
                 }
 
