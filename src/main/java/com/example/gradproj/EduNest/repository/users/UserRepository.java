@@ -95,11 +95,12 @@ where u.email = :email
             MONTH(u.createdAt) as month,
             COUNT(u.id) as totalUsers
         FROM UserEntity u
-        WHERE (:startDate IS NULL OR u.createdAt >= :startDate)
+        WHERE (:hasStartDate = false OR u.createdAt >= :startDate)
         GROUP BY YEAR(u.createdAt), MONTH(u.createdAt)
         ORDER BY YEAR(u.createdAt), MONTH(u.createdAt)
     """)
     List<MonthlyUsersProjection> getMonthlyUsersForLastPeriod(
+            @Param("hasStartDate") boolean hasStartDate,
             @Param("startDate") java.time.LocalDateTime startDate
     );
 

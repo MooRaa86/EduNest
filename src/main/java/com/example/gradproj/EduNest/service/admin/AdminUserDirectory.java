@@ -153,11 +153,12 @@ public class AdminUserDirectory {
     }
 
     public List<UsersChartResponse> getMonthlyUsersForLastMonths(Integer months) {
-        LocalDateTime startDate = null;
-        if (months != null && months > 0) {
-            startDate = LocalDateTime.now().minusMonths(months);
-        }
-        List<MonthlyUsersProjection> data = userRepository.getMonthlyUsersForLastPeriod(startDate);
+        boolean hasStartDate = months != null && months > 0;
+        LocalDateTime startDate = hasStartDate
+                ? LocalDateTime.now().minusMonths(months)
+                : LocalDateTime.of(1970, 1, 1, 0, 0);
+        List<MonthlyUsersProjection> data =
+                userRepository.getMonthlyUsersForLastPeriod(hasStartDate, startDate);
 
         return data.stream()
                 .map(p -> new UsersChartResponse(
