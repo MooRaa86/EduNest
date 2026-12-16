@@ -208,12 +208,13 @@ public interface LiveSessionRepository extends JpaRepository<Session,Long> {
         MONTH(s.scheduledAt) as month,
         COUNT(s.id) as totalSessions
     FROM Session s
-    WHERE (:startDate IS NULL OR s.scheduledAt BETWEEN :startDate AND :endDate)
+    WHERE (:hasStartDate = false OR s.scheduledAt BETWEEN :startDate AND :endDate)
       AND s.status = 'ENDED'
     GROUP BY YEAR(s.scheduledAt), MONTH(s.scheduledAt)
     ORDER BY YEAR(s.scheduledAt), MONTH(s.scheduledAt)
 """)
     List<MonthlySessionsProjection> getMonthlySessionsForLastPeriod(
+            @Param("hasStartDate") boolean hasStartDate,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate
     );

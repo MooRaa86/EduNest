@@ -48,19 +48,18 @@ public class Dashboard {
 
     public List<SessionsChartResponse> getMonthlySessionsForLastMonths(Integer months) {
 
-        LocalDateTime startDate = null;
+        boolean hasStartDate = months != null && months > 0;
+        LocalDateTime startDate = hasStartDate
+                ? LocalDate.now()
+                        .withDayOfMonth(1)
+                        .minusMonths(months - 1)
+                        .atStartOfDay()
+                : LocalDateTime.of(1970, 1, 1, 0, 0);
         LocalDateTime endDate = LocalDateTime.now();
-
-        if (months != null && months > 0) {
-
-            startDate = LocalDate.now()
-                    .withDayOfMonth(1)
-                    .minusMonths(months - 1)
-                    .atStartOfDay();
-        }
 
         List<MonthlySessionsProjection> data =
                 liveSessionRepository.getMonthlySessionsForLastPeriod(
+                        hasStartDate,
                         startDate,
                         endDate
                 );
