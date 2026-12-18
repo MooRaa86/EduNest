@@ -95,7 +95,6 @@ public class FileStorageService {
     );
 
     private static final Pattern SAFE_FOLDER_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]+$");
-    private static final Pattern SAFE_FILENAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_.-]+$");
 
     private Path resolvedBaseDir;
     private final Tika tika = new Tika();
@@ -226,10 +225,10 @@ public class FileStorageService {
 
     private void validateFileStructure(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File is empty or missing");
+            throw new globalLogicEx("File is empty or missing");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException(
+            throw new globalLogicEx(
                     String.format("File size %d bytes exceeds limit of %d bytes (10MB)",
                             file.getSize(), MAX_FILE_SIZE));
         }
@@ -255,25 +254,33 @@ public class FileStorageService {
 
     private String sanitizeFilename(String filename) {
         if (filename == null) {
-            throw new IllegalArgumentException("Filename is null");
+            throw new globalLogicEx("Filename is missing");
         }
 
         if (filename.contains("\0")) {
-            log.warn("Null byte injection attempt detected");
-            throw new SecurityException("Filename contains invalid characters");
+            log.warn("Null byte injection attempt detected in upload filename");
+            throw new globalLogicEx("Filename contains invalid characters");
         }
 
-        String basename = Paths.get(filename).getFileName().toString();
+        // Basename across both POSIX and Windows separators: legacy browser
+        // clients still send e.g. C:\fakepath\photo.png.
+        String basename = filename;
+        int lastSlash = Math.max(basename.lastIndexOf('/'), basename.lastIndexOf('\\'));
+        if (lastSlash >= 0) {
+            basename = basename.substring(lastSlash + 1);
+        }
+
+        // The client filename is never used as a storage path: saveFile always
+        // persists a server-generated name (generateSafeFileName). It is only
+        // used to extract the extension, so normalize anything outside the safe
+        // charset instead of rejecting ordinary names (commas, parentheses,
+        // unicode, ampersands, etc.) with a client-error-worthy 400.
         basename = basename.replaceAll("[\\x00-\\x1f\\x7f]", "");
+        basename = basename.trim();
         basename = basename.replaceAll("\\.{2,}", ".");
-        basename = basename.replace(" ", "_");
+        basename = basename.replaceAll("[^a-zA-Z0-9_.-]", "_");
         if (basename.isBlank() || basename.equals(".") || basename.equals("..")) {
-            throw new IllegalArgumentException("Invalid filename after sanitization");
-        }
-
-        if (!SAFE_FILENAME_PATTERN.matcher(basename).matches()) {
-            log.warn("Invalid filename format detected: {}", basename);
-            throw new SecurityException("Invalid filename format");
+            throw new globalLogicEx("Invalid filename after sanitization");
         }
 
         return basename;
@@ -282,18 +289,18 @@ public class FileStorageService {
     private String extractAndValidateExtension(String filename) {
         int lastDot = filename.lastIndexOf(".");
         if (lastDot == -1 || lastDot == 0 || lastDot == filename.length() - 1) {
-            throw new IllegalArgumentException("Filename must have a valid extension");
+            throw new globalLogicEx("Filename must have a valid extension");
         }
 
         String extension = filename.substring(lastDot + 1).toLowerCase().trim();
 
         if (BLOCKED_EXTENSIONS.contains(extension)) {
             log.warn("Blocked dangerous extension attempt: {}", extension);
-            throw new SecurityException("File type not allowed: ." + extension);
+            throw new globalLogicEx("File type not allowed: ." + extension);
         }
 
         if (!ALLOWED_FILE_TYPES.containsKey(extension)) {
-            throw new IllegalArgumentException(
+            throw new globalLogicEx(
                     "Extension ." + extension + " not in whitelist. Allowed: " + ALLOWED_FILE_TYPES.keySet());
         }
 
@@ -304,7 +311,7 @@ public class FileStorageService {
         try (InputStream is = file.getInputStream()) {
             String mimeType = tika.detect(is);
             if (mimeType == null || mimeType.isBlank()) {
-                throw new IllegalArgumentException("Could not determine file type from content");
+                throw new globalLogicEx("Could not determine file type from content");
             }
             log.debug("Detected MIME type: {} for file: {}", mimeType, file.getOriginalFilename());
             return mimeType;

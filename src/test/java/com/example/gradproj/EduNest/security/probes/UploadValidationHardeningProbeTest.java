@@ -901,6 +901,100 @@ class UploadValidationHardeningProbeTest extends ProdChainIntegrationTestBase {
 	}
 
 	// ------------------------------------------------------------------
+	// Filename sanitization: ordinary client names accepted + 400 contract
+	// ------------------------------------------------------------------
+
+	@Test
+	@DisplayName("filename sanitization: ChatGPT export name with commas/parens uploads and is stored under a server-generated safe name")
+	void taskSubmissionEndpoint_acceptsCommaFilename() throws Exception {
+		java.util.UUID taskId = seedPublishedTaskWithEnrollment();
+		long rowsBefore = submissions.count();
+
+		MvcResult result = mockMvc.perform(multipart("/api/v1/task-submission/" + taskId)
+						.file(new MockMultipartFile("file",
+								"ChatGPT_Image_Sep_22,_2026,_12_02_47_PM.png", "image/png", PNG))
+						.header("Authorization", auth.authToken(STUDENT, AuthFixture.STUDENT)))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		String path = JsonPath.read(result.getResponse().getContentAsString(),
+				"$.apiResponse.submission.uploadedFilePath");
+		Path stored = Path.of(path);
+		writtenFiles.add(stored);
+		assertThat(stored).exists();
+		assertThat(stored.getFileName().toString()).matches("task-\\d+-\\d+-[0-9a-f-]{36}\\.png");
+		assertThat(stored.normalize()).startsWith(folder("submissions").normalize());
+		assertThat(submissions.count()).isEqualTo(rowsBefore + 1);
+	}
+
+	@Test
+	@DisplayName("filename sanitization: Windows prefixes, traversal segments, parens, ampersand, plus and unicode are neutralized to a safe stored name")
+	void fileStorage_neutralizesOrdinaryUnsafeLookingFilenames() {
+		long before = countFiles("project-attachment");
+		List<String> names = List.of(
+				"C:\\fakepath\\photo (1) & notes+ملف.png",
+				"../../escape attempt/photo (copy).png",
+				"   spaced name .png   "
+		);
+
+		for (int i = 0; i < names.size(); i++) {
+			String path = files.saveFile("project-attachment", "project", 10L, 100L + i,
+					new MockMultipartFile("file", names.get(i), "image/png", PNG));
+			Path stored = Path.of(path);
+			writtenFiles.add(stored);
+			assertThat(stored).exists();
+			assertThat(stored.getFileName().toString()).matches("project-10-\\d+-[0-9a-f-]{36}\\.png");
+			assertThat(stored.normalize()).startsWith(folder("project-attachment").normalize());
+		}
+		assertThat(countFiles("project-attachment")).isEqualTo(before + names.size());
+		assertThat(tempRemnantLeft("project-attachment")).isFalse();
+	}
+
+	@Test
+	@DisplayName("filename validation failures are 400 ERR_BUSINESS_RULE, never 500, with nothing persisted")
+	void taskSubmissionEndpoint_invalidFilenamesAre400WithoutPersistence() throws Exception {
+		java.util.UUID taskId = seedPublishedTaskWithEnrollment();
+		long rowsBefore = submissions.count();
+		long filesBefore = countFiles("submissions");
+
+		List<MockMultipartFile> invalidUploads = List.of(
+				new MockMultipartFile("file", "malware.exe", "image/png", PNG),
+				new MockMultipartFile("file", "noextension", "image/png", PNG),
+				new MockMultipartFile("file", "empty.png", "image/png", new byte[0]),
+				new MockMultipartFile("file", "never.stored", "application/pdf", GARBAGE)
+		);
+
+		for (MockMultipartFile upload : invalidUploads) {
+			MvcResult result = mockMvc.perform(multipart("/api/v1/task-submission/" + taskId)
+							.file(upload)
+							.header("Authorization", auth.authToken(STUDENT, AuthFixture.STUDENT)))
+					.andExpect(status().isBadRequest())
+					.andReturn();
+
+			assertThat((String) JsonPath.read(result.getResponse().getContentAsString(), "$.errorCode"))
+					.as("upload " + upload.getOriginalFilename())
+					.isEqualTo("ERR_BUSINESS_RULE");
+		}
+
+		assertThat(submissions.count()).as("no submission row may be created").isEqualTo(rowsBefore);
+		assertThat(countFiles("submissions")).as("no stored file may remain").isEqualTo(filesBefore);
+		assertThat(tempRemnantLeft("submissions")).as("no .tmp remnant may remain").isFalse();
+
+		// Null-byte and pathological names at the service seam also map to the
+		// client-error contract (globalLogicEx -> 400), not a SecurityException 500.
+		assertThatThrownBy(() -> files.saveFile("task-attachment", "task", 1L, 2L,
+				new MockMultipartFile("file", "bad\0.png", "image/png", PNG)))
+				.isInstanceOf(globalLogicEx.class);
+		assertThatThrownBy(() -> files.saveFile("task-attachment", "task", 1L, 3L,
+				new MockMultipartFile("file", "..", "image/png", PNG)))
+				.isInstanceOf(globalLogicEx.class);
+		assertThatThrownBy(() -> files.saveFile("task-attachment", "task", 1L, 4L,
+				new MockMultipartFile("file", "photo.png", "image/png",
+						new byte[10 * 1024 * 1024 + 1])))
+				.isInstanceOf(globalLogicEx.class);
+	}
+
+	// ------------------------------------------------------------------
 	// EB-87: Image format coverage verdict (GIF, BMP, SVG rejected; 5MB cap; replace safety)
 	// ------------------------------------------------------------------
 
@@ -1187,9 +1281,10 @@ class UploadValidationHardeningProbeTest extends ProdChainIntegrationTestBase {
 	void sizeLimitContrast_imageCappedAt5Mb_fileStorageAllowsAbove5Mb() {
 		assertThat(ImageStorageService.MAX_IMAGE_BYTES).isEqualTo(5L * 1024 * 1024);
 		// 11 MiB payload (> 10 MiB file cap) is rejected by FileStorageService
+		// as a client error (globalLogicEx -> 400 ERR_BUSINESS_RULE), not a 500.
 		assertThatThrownBy(() -> files.saveFile("submissions", "task", 10L, 999L,
 				new MockMultipartFile("file", "oversized.zip", "application/zip", new byte[11 * 1024 * 1024])))
-				.isInstanceOf(IllegalArgumentException.class)
+				.isInstanceOf(globalLogicEx.class)
 				.hasMessageContaining("10MB");
 
 		byte[] sixMbZip = genuineZipPaddedTo(6 * 1024 * 1024);
