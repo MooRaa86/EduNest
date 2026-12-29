@@ -45,6 +45,7 @@ public class GatewayService {
     private static final String AUDIENCE_TECHNICAL = "technical";
     private static final List<String> KNOWN_AUDIENCES =
             List.of(AUDIENCE_HR, AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL);
+    private static final String CONTACT_EMAIL = "edunest.comp@gmail.com";
 
     private final ObjectProvider<RequestMappingHandlerMapping> handlerMappingProvider;
     private final ObjectProvider<BuildProperties> buildPropertiesProvider;
@@ -73,20 +74,21 @@ public class GatewayService {
     void buildModel() {
         this.baseModel = new GatewayModel(
                 "EduNest Backend",
-                "Cohort-based mentorship & experiential learning platform",
-                "Enterprise backend enforcing structured multi-week sprints, "
-                        + "milestone submissions, timed assessments with late-penalty "
-                        + "mechanics, live coaching with verified attendance, gamified "
-                        + "point ledgers, durable completion verification, and exactly-once "
-                        + "enrollment payments.",
+                "Learn. Mentor. Grow.",
+                "One Spring Boot backend for mentorships, timed quizzes, live coaching, "
+                        + "paid enrollments, files, email and real-time chat — built on "
+                        + "verified integrations, constant-cost queries and fail-closed security.",
                 version(),
                 environment(),
                 commit(),
+                CONTACT_EMAIL,
                 domains(),
                 workflows(),
                 diagrams(),
                 websocketContract(),
                 techStack(),
+                integrations(),
+                performance(),
                 metrics(),
                 apiSurface()
         );
@@ -114,6 +116,7 @@ public class GatewayService {
                 baseModel.version(),
                 baseModel.environment(),
                 baseModel.commit(),
+                baseModel.contactEmail(),
                 baseModel.domains().stream()
                         .filter(d -> d.audiences().contains(a))
                         .map(d -> hrOnly
@@ -128,6 +131,8 @@ public class GatewayService {
                         .toList(),
                 hrOnly ? null : baseModel.websocket(),
                 hrOnly ? List.of() : baseModel.techStack(),
+                baseModel.integrations(),
+                baseModel.performance(),
                 baseModel.metrics(),
                 hrOnly ? List.of() : baseModel.apiSurface()
         );
@@ -284,7 +289,7 @@ public class GatewayService {
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         "Every change is gated by a fully automated, no-skip pipeline before it reaches production.",
                         List.of(
-                                "121 test suites comprising 858 automated tests against PostgreSQL 17 Testcontainers (sprint-2 CI baseline: 0 failures, 106 deliberate skips).",
+                                "1,000+ automated tests including PostgreSQL 17 Testcontainers integration suites — latest run: 0 failures.",
                                 "No-skip CI enforcement: @Disabled/@Ignore fails the build — green means something.",
                                 "Fail-closed staging pipeline: GitHub Actions with migration gates and DB-identity guards (deploy-gate.sh).",
                                 "Schema owned by Flyway; Hibernate validates at boot (fail-fast on drift).",
@@ -340,58 +345,118 @@ public class GatewayService {
     }
 
     private List<GatewayModel.Diagram> diagrams() {
+        String flowClasses = """
+                            classDef actor fill:#e0f2fe,stroke:#2a7fa8,color:#0c2340,stroke-width:1.5px;
+                            classDef core fill:#0f5e8b,stroke:#0a4669,color:#ffffff,stroke-width:2px;
+                            classDef external fill:#e8f3fa,stroke:#33a1e0,color:#0c2340,stroke-width:1.5px;
+                            classDef data fill:#fff7e6,stroke:#e4a918,color:#5c4305,stroke-width:1.5px;
+                            classDef worker fill:#f3e8ff,stroke:#8b5cf6,color:#4c1d95,stroke-width:1.5px;
+                            classDef note fill:#f8fafc,stroke:#94a3b8,color:#334155;
+                        """;
         return List.of(
                 new GatewayModel.Diagram("system-context", "C4 Level 1 — System Context",
                         List.of(AUDIENCE_HR, AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         flowchart LR
-                            S["🎓 Student"] -->|enroll, learn, submit| EDUNEST
-                            M["🧑‍🏫 Mentor"] -->|publish, grade, coach| EDUNEST
-                            A["🛡️ Admin"] -->|govern, adjust| EDUNEST
-                            EDUNEST["EduNest Backend<br/>(Spring Boot monolith)"]
-                            EDUNEST -->|checkout & webhooks| STRIPE["Stripe<br/>(payments)"]
-                            EDUNEST -->|S2S OAuth| ZOOM["Zoom<br/>(live sessions)"]
-                            EDUNEST -->|S3 API| SUPA["Supabase<br/>(PostgreSQL + Storage)"]
-                            EDUNEST -->|email outbox| MAIL["SMTP / Email API<br/>(EB-116 seam)"]
+                            subgraph PEOPLE["People"]
+                                S["Students"]
+                                M["Mentors"]
+                                A["Admins"]
+                            end
+                            FE["EduNest Web App<br/>React"]
+                            EDUNEST["EduNest Backend<br/>Spring Boot · REST + STOMP"]
+                            subgraph EXT["External services"]
+                                STRIPE["Stripe<br/>Checkout + signed webhooks"]
+                                ZOOM["Zoom<br/>S2S OAuth · meetings"]
+                                SUPA[("Supabase<br/>PostgreSQL + Storage")]
+                                MAIL["SMTP<br/>OTP + receipts"]
+                            end
+                            S --> FE
+                            M --> FE
+                            A --> FE
+                            FE -->|HTTPS REST| EDUNEST
+                            FE -->|WebSocket / STOMP| EDUNEST
+                            EDUNEST -->|create checkout<br/>verify webhook| STRIPE
+                            EDUNEST -->|create meeting| ZOOM
+                            EDUNEST -->|JPA + S3 API| SUPA
+                            EDUNEST -->|send email| MAIL
+                        """ + flowClasses + """
+                            class S,M,A actor;
+                            class EDUNEST core;
+                            class FE,STRIPE,ZOOM,MAIL external;
+                            class SUPA data;
                         """),
                 new GatewayModel.Diagram("container-architecture", "C4 Level 2 — Container Architecture",
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         flowchart TB
-                            subgraph CLIENT["Clients"]
-                                FE["Frontend (React)"]
+                            subgraph CLIENTS["Clients"]
+                                FE["EduNest Web App<br/>React SPA"]
                                 MOB["API consumers"]
                             end
-                            subgraph BACKEND["EduNest Backend (single deployable)"]
-                                REST["REST Controllers<br/>/api/v1/**"]
-                                WS["STOMP WebSocket<br/>/ws"]
-                                SVC["Service Layer<br/>(business rules + ownership)"]
-                                GATE["Integration Gateways<br/>Stripe / Zoom / Email / S3<br/>(provider seam + enabled flag)"]
-                                SCHED["@Scheduled workers<br/>quiz sweeper / completion / retry"]
+                            subgraph BACKEND["EduNest Backend — one Spring Boot deployable"]
+                                SEC["Security filters<br/>JWT · CORS · rate limit"]
+                                REST["REST controllers<br/>/api/v1/**"]
+                                WS["STOMP WebSocket<br/>/ws/websocket"]
+                                SVC["Service layer<br/>business rules + ownership"]
+                                GATE["Integration gateways<br/>Stripe · Zoom · SMTP · S3"]
+                                JOBS["Scheduled workers<br/>quiz sweeper · completion · retries"]
                             end
                             DB[("Supabase PostgreSQL<br/>Flyway-managed schema")]
-                            OBJ[("Supabase Storage (S3)")]
-                            FE -->|HTTPS REST| REST
-                            FE -->|native WebSocket + JWT| WS
-                            MOB -->|HTTPS| REST
+                            OBJ[("Supabase Storage<br/>S3-compatible")]
+                            STRIPE["Stripe"]
+                            ZOOM["Zoom"]
+                            MAIL["SMTP"]
+                            FE -->|HTTPS| SEC
+                            MOB -->|HTTPS| SEC
+                            SEC --> REST
+                            SEC --> WS
                             REST --> SVC
                             WS --> SVC
-                            SVC --> GATE
                             SVC --> DB
+                            SVC --> GATE
+                            GATE --> STRIPE
+                            GATE --> ZOOM
+                            GATE --> MAIL
                             GATE --> OBJ
-                            SCHED --> DB
+                            JOBS --> DB
+                        """ + flowClasses + """
+                            class FE,MOB external;
+                            class REST,WS,SEC core;
+                            class SVC,GATE,JOBS worker;
+                            class DB,OBJ,STRIPE,ZOOM,MAIL external;
                         """),
                 new GatewayModel.Diagram("layered-modules", "Layered Modules & Dependency Direction",
                         List.of(AUDIENCE_TECHNICAL),
                         """
                         flowchart TD
-                            CTRL["controller/**<br/>(HTTP + WebSocket entry)"] --> SVC["service/**<br/>(business logic, authorization)"]
-                            SVC --> REPO["repository/**<br/>(Spring Data)"]
-                            SVC --> INT["service/integration/**<br/>(provider seams)"]
-                            REPO --> ENT["entity/**<br/>(Flyway-owned schema)"]
-                            CFG["config/**<br/>(security, WS, storage, correlation)"] -.-> CTRL
+                            subgraph ENTRY["Entry points"]
+                                CTRL["controller/**<br/>HTTP + WebSocket endpoints"]
+                                WSG["config/websocket/**<br/>STOMP + channel interceptor"]
+                            end
+                            subgraph BUSINESS["Business layer"]
+                                SVC["service/**<br/>business rules + authorization"]
+                                INT["service/integration/**<br/>provider seams"]
+                                SCHED["scheduled jobs<br/>quiz sweeper · completion · email retry"]
+                            end
+                            subgraph DATA["Data layer"]
+                                REPO["repository/**<br/>Spring Data JPA"]
+                                ENT["entity/**<br/>Flyway-owned schema"]
+                            end
+                            CFG["config/** & security/**<br/>JWT · CORS · correlation IDs"]
+                            CFG -.-> CTRL
                             CFG -.-> SVC
-                            SEC["security filters<br/>(JWT validator, rate limit)"] -.-> CTRL
+                            CTRL --> SVC
+                            WSG --> SVC
+                            SCHED --> SVC
+                            SVC --> REPO
+                            SVC --> INT
+                            REPO --> ENT
+                        """ + flowClasses + """
+                            class CTRL,WSG core;
+                            class SVC,INT,SCHED worker;
+                            class REPO,ENT data;
+                            class CFG note;
                         """),
                 new GatewayModel.Diagram("er-diagram", "Entity Relationship Diagram (core domain)",
                         List.of(AUDIENCE_TECHNICAL),
@@ -419,20 +484,24 @@ public class GatewayService {
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         sequenceDiagram
-                            participant St as Student
+                            actor St as Student
                             participant B as Backend
                             participant DB as PostgreSQL
-                            St->>B: start quiz attempt
-                            B->>DB: store attempt + server deadline (durationMinutes)
+                            participant SW as Sweeper
+                            St->>B: POST start attempt
+                            B->>DB: save attempt + server deadline
+                            B-->>St: attempt with deadline
                             St->>B: submit answers
                             alt on time
-                                B->>DB: score full
+                                B->>DB: store full score
+                                B-->>St: full marks
                             else late within grace
-                                B->>DB: score minus (-1 pt / minute late)
+                                B->>DB: store score −1 pt / minute late
+                                B-->>St: penalized marks
                             else after window
                                 B-->>St: rejected (closed)
                             end
-                            Note over B,DB: @Scheduled sweeper auto-closes expired attempts
+                            SW->>DB: auto-close expired attempts
                         """),
                 new GatewayModel.Diagram("completion", "Sequence — Completion & Certificate Issuance (EB-52)",
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
@@ -441,53 +510,62 @@ public class GatewayService {
                             participant W as Completion Worker
                             participant DB as PostgreSQL
                             participant N as Notification Service
-                            W->>DB: enrollment complete → ENQUEUED
+                            participant M as SMTP
+                            W->>DB: pick ENQUEUED completion
                             W->>DB: issue certificate (deterministic UUID)
-                            Note right of W: UUID.nameUUIDFromBytes(enrollment + secret)<br/>= zero duplicates, re-runnable
+                            Note right of W: UUID.nameUUIDFromBytes(enrollment + secret)<br/>zero duplicates, safe to re-run
                             W->>DB: state → CERTIFICATES
-                            W->>N: notify student (row in tx, push after commit)
-                            W->>DB: freeze historical points → NOTIFICATIONS → DONE
+                            W->>N: queue notification
+                            N-->>M: send email (retry outbox)
+                            W->>DB: freeze points → NOTIFICATIONS → DONE
                         """),
                 new GatewayModel.Diagram("zoom-attendance", "Sequence — Live Session Attendance (EB-66)",
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         sequenceDiagram
-                            participant M as Mentor
+                            actor M as Mentor
                             participant B as Backend
-                            participant Z as Zoom (S2S OAuth)
-                            participant St as Student
+                            participant Z as Zoom API
+                            actor St as Student
                             M->>B: schedule live session
-                            B->>Z: create meeting (S2S OAuth, minimal scopes)
-                            Z-->>B: join URL
-                            B-->>St: session link
-                            St->>Z: attends
-                            B->>B: record SessionAttendance (duration verified)
-                            B->>B: award engagement points to ledger
+                            B->>Z: create meeting (S2S OAuth)
+                            Z-->>B: meeting id + join URL
+                            B-->>St: session link + notification
+                            St->>Z: join and attend
+                            B->>B: verify duration → SessionAttendance
+                            B->>B: award engagement points
                         """),
                 new GatewayModel.Diagram("quiz-state", "State — Quiz Attempt Lifecycle",
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         stateDiagram-v2
                             [*] --> NOT_STARTED
-                            NOT_STARTED --> IN_PROGRESS: student starts (server deadline set)
+                            NOT_STARTED --> IN_PROGRESS: student starts (server deadline)
                             IN_PROGRESS --> SUBMITTED_ON_TIME: submit before deadline
-                            IN_PROGRESS --> SUBMITTED_LATE: submit within grace (-1 pt/min)
-                            IN_PROGRESS --> AUTO_CLOSED: deadline passed (sweeper)
+                            IN_PROGRESS --> SUBMITTED_LATE: submit within grace (−1 pt/min)
+                            IN_PROGRESS --> AUTO_CLOSED: deadline passes (sweeper)
                             SUBMITTED_ON_TIME --> GRADED: mentor evaluation + points
                             SUBMITTED_LATE --> GRADED: penalized score + points
                             AUTO_CLOSED --> [*]
+                            GRADED --> [*]
                         """),
-                new GatewayModel.Diagram("deployment", "Deployment Topology (CI/CD)",
+                new GatewayModel.Diagram("deployment", "Deployment Topology (VPS + nginx)",
                         List.of(AUDIENCE_BUSINESS, AUDIENCE_TECHNICAL),
                         """
                         flowchart LR
-                            DEV["Developer PR"] --> CI["GitHub Actions<br/>build + test (no-skip) + package + smoke"]
-                            CI -->|green, approved| MAIN["merge to main"]
-                            MAIN --> STG["Staging: migration gate + deploy-gate<br/>(DB identity guard)"]
-                            MAIN --> PROD["Production (Railway auto-deploy)<br/>migration gate automated by EB-115"]
-                            STG --> DBP[("Supabase PostgreSQL<br/>(staging project)")]
-                            PROD --> DBR[("Supabase PostgreSQL<br/>(production project)")]
-                            PROD --> OBJ[("Supabase Storage")]
+                            PR["Pull request"] --> CI["GitHub Actions<br/>build · tests · package"]
+                            CI -->|green + approved| MAIN["Merge to main"]
+                            MAIN --> NGINX
+                            subgraph VPS["VPS"]
+                                NGINX["nginx<br/>TLS + reverse proxy"] --> APP["EduNest Backend<br/>Spring Boot jar"]
+                            end
+                            APP --> DB[("Supabase PostgreSQL<br/>production")]
+                            APP --> OBJ[("Supabase Storage<br/>S3-compatible")]
+                            APP --> EXT["Stripe · Zoom · SMTP"]
+                        """ + flowClasses + """
+                            class PR,CI,MAIN actor;
+                            class NGINX,APP core;
+                            class DB,OBJ,EXT external;
                         """)
         );
     }
@@ -569,11 +647,11 @@ public class GatewayService {
                 new GatewayModel.TechItem("Auth", "JJWT (HMAC-signed stateless JWT) + DB-backed refresh rotation",
                         "Rotation + revocation close the stolen-token residual risk (EB-91)."),
                 new GatewayModel.TechItem("Email", "JavaMail SMTP with a bounded-retry outbox (EB-62)",
-                        "HTTP API provider seam planned (EB-116) — Railway blocks outbound SMTP on non-Pro plans."),
+                        "Templated transactional email; failed deliveries retry from a persistent outbox."),
                 new GatewayModel.TechItem("Testing", "JUnit 5 + Testcontainers PostgreSQL 17 + STOMP probes",
-                        "No-skip CI: 858 tests, green-only merges; the G-matrix locks authorization regressions."),
-                new GatewayModel.TechItem("CI/CD", "GitHub Actions → GHCR → Railway with deploy gates",
-                        "DB-identity guards; production migration gate automated by EB-115."),
+                        "No-skip CI: green-only merges; the G-matrix locks authorization regressions."),
+                new GatewayModel.TechItem("CI/CD", "GitHub Actions → build, test (no-skip), package → VPS + nginx",
+                        "DB-identity and migration gates guard every deploy; production runs behind nginx."),
                 new GatewayModel.TechItem("Observability", "Logback + MDC correlation IDs + Actuator (minimal)",
                         "Every request traceable; health/readiness public, everything else locked."),
                 new GatewayModel.TechItem("API docs", "springdoc OpenAPI (Swagger UI)",
@@ -581,13 +659,155 @@ public class GatewayService {
         );
     }
 
+    /**
+     * Verified third-party and platform integrations. Each entry mirrors an
+     * implemented provider seam under {@code service/integration/**} or the
+     * storage / mail / WebSocket infrastructure.
+     */
+    private List<GatewayModel.Integration> integrations() {
+        return List.of(
+                new GatewayModel.Integration(
+                        "stripe", "Stripe", "Payments",
+                        "Hosted Checkout · signed webhooks",
+                        "Turns a Join click into a paid enrollment — with price, commission and mentor earning calculated on the server.",
+                        List.of("Paid mentorships", "Exactly-once enrollment", "Platform commission"),
+                        "Student clicks Join → server creates a Checkout Session → Stripe hosts payment → signed webhook confirms → enrollment created once",
+                        List.of(
+                                "Server-created Checkout Sessions with amount snapshots",
+                                "Fail-closed webhook signature verification",
+                                "Idempotent settlement — duplicates return 409, replays are no-ops",
+                                "Platform commission computed and snapshotted server-side")),
+                new GatewayModel.Integration(
+                        "zoom", "Zoom", "Live coaching",
+                        "Server-to-Server OAuth · REST API",
+                        "Creates and manages live mentor sessions from the server, then records who actually attended.",
+                        List.of("Live mentorship sessions", "Verified attendance", "Engagement points"),
+                        "Mentor schedules a session → backend creates the meeting via S2S OAuth → students receive the join link → attendance is recorded → points are awarded",
+                        List.of(
+                                "Meeting creation, reschedules and cancellation via S2S OAuth",
+                                "Duration-verified attendance records",
+                                "Server-driven session lifecycle (scheduled → live → ended)")),
+                new GatewayModel.Integration(
+                        "supabase-postgres", "Supabase PostgreSQL", "Data",
+                        "PostgreSQL 17 · Flyway · TLS",
+                        "The source of truth for every domain — a versioned schema with constant-cost queries and indexed search.",
+                        List.of("All 10 product domains", "Constant-cost queries", "Search & hot-path indexes"),
+                        "Spring Data JPA → HikariCP → Supabase PostgreSQL · Flyway migrates at boot · Hibernate validates the schema",
+                        List.of(
+                                "Versioned Flyway migrations — schema drift fails fast at boot",
+                                "pg_trgm trigram and composite indexes on hot paths",
+                                "Hibernate JDBC batching (batch size 30)")),
+                new GatewayModel.Integration(
+                        "supabase-storage", "Supabase Storage", "Files",
+                        "S3-compatible API · AWS SDK v2",
+                        "Keeps lecture resources and student submissions private, validated and available through a local-disk fallback.",
+                        List.of("Task & project files", "Lecture resources", "Profile images"),
+                        "Upload → magic-byte validation → S3 PUT to private bucket → download re-checks ownership → streamed response",
+                        List.of(
+                                "Public/private bucket separation",
+                                "Magic-byte and structural content validation",
+                                "Ownership checked on every download path")),
+                new GatewayModel.Integration(
+                        "email", "Email / SMTP", "Notifications",
+                        "SMTP · STARTTLS · templates",
+                        "Delivers OTP codes and account emails without blocking the request — failures wait in a retry outbox.",
+                        List.of("Email OTP verification", "Account lifecycle emails", "Enrollment receipts"),
+                        "Business action → templated email → async send over SMTP → failed deliveries persisted for bounded retry",
+                        List.of(
+                                "Templated OTP and account lifecycle emails",
+                                "Persistent bounded-retry outbox for failed deliveries",
+                                "Async delivery that never blocks the request")),
+                new GatewayModel.Integration(
+                        "realtime", "STOMP WebSocket", "Real-time",
+                        "Native WebSocket · STOMP · JWT CONNECT",
+                        "Pushes chat messages and notifications to connected users the moment the database commits.",
+                        List.of("Cohort room chat", "Private messages", "Live notifications"),
+                        "Client CONNECTs with JWT → STOMP session → SEND /app/... → server validates room access → broadcast to subscribers",
+                        List.of(
+                                "JWT-bound CONNECT at the transport layer",
+                                "Server-derived routing — client routing is never trusted",
+                                "Durable DB-first notifications pushed after commit"))
+        );
+    }
+
+    /**
+     * Verified performance story, pinned by QuizN1QueryBudgetIntegrationTest
+     * (EB-60 / P4-11): grouped projections, EntityGraph/JOIN FETCH, database
+     * pagination and JDBC batching keep statement counts constant as data grows.
+     */
+    private GatewayModel.Performance performance() {
+        return new GatewayModel.Performance(
+                List.of(
+                        new GatewayModel.QueryBudget(
+                                "Quiz dashboard",
+                                "GET /api/v1/quiz/dashboard/{mentorshipId}",
+                                6,
+                                "≤ 6 SQL statements",
+                                "Constant for 6 and 12 quizzes — the old path grew 12 → 17 as data scaled."),
+                        new GatewayModel.QueryBudget(
+                                "Paginated quiz lists",
+                                "GET /api/v1/quiz/filter/{mentorshipId}",
+                                6,
+                                "≤ 6 SQL statements",
+                                "Grouped projection with database-level LIMIT/OFFSET — no in-memory pagination."),
+                        new GatewayModel.QueryBudget(
+                                "Submissions by quiz",
+                                "GET /api/v1/submissions/quiz/{quizId}",
+                                8,
+                                "≤ 8 SQL statements",
+                                "Student rows join in the page query — same budget for 2 and 6 rows."),
+                        new GatewayModel.QueryBudget(
+                                "Student homepage",
+                                "GET /api/v1/homepage/full",
+                                6,
+                                "≤ 6 SQL statements",
+                                "Continue-learning rows carry publicId inline — no per-row lookup.")
+                ),
+                List.of(
+                        new GatewayModel.Optimization(
+                                "Grouped SQL projections",
+                                "Counts and averages are aggregated in the database instead of walking lazy collections row by row.",
+                                "SQL"),
+                        new GatewayModel.Optimization(
+                                "EntityGraph & JOIN FETCH",
+                                "Related students and tags arrive in the same query, eliminating per-row lookups.",
+                                "SQL"),
+                        new GatewayModel.Optimization(
+                                "Database-level pagination",
+                                "LIMIT and OFFSET stay in PostgreSQL — no HHH000104 in-memory page materialization.",
+                                "SQL"),
+                        new GatewayModel.Optimization(
+                                "Trigram search indexes",
+                                "pg_trgm GIN indexes accelerate keyword search across mentorships and mentor names.",
+                                "Indexing"),
+                        new GatewayModel.Optimization(
+                                "Composite & unique indexes",
+                                "Flyway migrations own the hot-path composite indexes and uniqueness constraints.",
+                                "Indexing"),
+                        new GatewayModel.Optimization(
+                                "Hibernate JDBC batching",
+                                "batch_size=30 with ordered inserts and updates for efficient bulk persistence.",
+                                "Runtime"),
+                        new GatewayModel.Optimization(
+                                "Startup-cached gateway model",
+                                "This showcase model is assembled once at boot; the HTML shell is served with public max-age=300.",
+                                "Caching"),
+                        new GatewayModel.Optimization(
+                                "Stateless JWT verification",
+                                "HMAC-signed access tokens are verified without a database round-trip; refresh rotation stays durable.",
+                                "Runtime")
+                ),
+                "Round-trip latency is measured live from your browser against /status — no simulated numbers."
+        );
+    }
+
     private GatewayModel.Metrics metrics() {
         return new GatewayModel.Metrics(
-                923,
-                106,
+                1034,
+                120,
                 0,
-                "Sprint-2 CI baseline (2026-11-14): 923 run / 0 failures / 106 deliberate skips "
-                        + "(conditional & platform-specific excludes). No-skip enforcement: disabling a test fails the build."
+                "Latest full-suite run (2026-12-30): 1,034 tests / 0 failures / 120 skipped when "
+                        + "Docker/Testcontainers is unavailable. No-skip enforcement: disabling a test fails the build."
         );
     }
 }

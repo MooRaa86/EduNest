@@ -75,6 +75,47 @@ class GatewayServiceTest {
 	}
 
 	@Test
+	@DisplayName("showcase content: contact email, 6 verified integrations, query budgets and optimizations")
+	void showcaseContentIsComplete() {
+		GatewayModel m = gatewayService.model();
+		assertThat(m.contactEmail()).isEqualTo("edunest.comp@gmail.com");
+		assertThat(m.integrations()).hasSize(6);
+		assertThat(m.integrations()).extracting(GatewayModel.Integration::id)
+				.containsExactlyInAnyOrder("stripe", "zoom", "supabase-postgres",
+						"supabase-storage", "email", "realtime");
+		assertThat(m.integrations()).allSatisfy(i -> {
+			assertThat(i.name()).isNotBlank();
+			assertThat(i.protocol()).isNotBlank();
+			assertThat(i.description()).isNotBlank();
+			assertThat(i.powers()).isNotEmpty();
+			assertThat(i.flow()).isNotBlank();
+			assertThat(i.highlights()).isNotEmpty();
+		});
+		assertThat(m.performance()).isNotNull();
+		assertThat(m.performance().queryBudgets()).hasSize(4);
+		assertThat(m.performance().queryBudgets()).allSatisfy(b -> {
+			assertThat(b.statements()).isPositive();
+			assertThat(b.budget()).isNotBlank();
+			assertThat(b.path()).contains("/api/v1/");
+		});
+		assertThat(m.performance().queryBudgets()).extracting(GatewayModel.QueryBudget::statements)
+				.containsExactly(6, 6, 8, 6);
+		assertThat(m.performance().optimizations()).hasSizeGreaterThanOrEqualTo(6);
+		assertThat(m.performance().latencyNote()).isNotBlank();
+	}
+
+	@Test
+	@DisplayName("audience views keep contact, integrations and performance facts")
+	void audienceViewsKeepShowcaseContent() {
+		for (String audience : List.of("hr", "business", "technical")) {
+			GatewayModel view = gatewayService.modelFor(audience);
+			assertThat(view.contactEmail()).isEqualTo("edunest.comp@gmail.com");
+			assertThat(view.integrations()).hasSize(6);
+			assertThat(view.performance().queryBudgets()).hasSize(4);
+		}
+	}
+
+	@Test
 	@DisplayName("runtime data: version from BuildProperties, env from active profiles, commit fallback")
 	void runtimeDataIsSourcedLive() {
 		GatewayModel m = gatewayService.model();
@@ -153,6 +194,10 @@ class GatewayServiceTest {
 				"postgresql://", "postgres://", "jdbc:", "mysql://",
 				"password=", "Authorization: Bearer ey", "eyJhbGciOi")) {
 			assertThat(json).doesNotContain(forbidden);
+		}
+		// No stale deployment claims or outdated test baselines in the public model.
+		for (String stale : List.of("Railway", "858 tests", "923", "106 deliberate")) {
+			assertThat(json).doesNotContain(stale);
 		}
 	}
 }
