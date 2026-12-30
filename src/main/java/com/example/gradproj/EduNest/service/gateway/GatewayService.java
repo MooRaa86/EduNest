@@ -347,7 +347,7 @@ public class GatewayService {
     private List<GatewayModel.Diagram> diagrams() {
         String flowClasses = """
                             classDef actor fill:#e0f2fe,stroke:#2a7fa8,color:#0c2340,stroke-width:1.5px;
-                            classDef core fill:#0f5e8b,stroke:#0a4669,color:#ffffff,stroke-width:2px;
+                            classDef core fill:#bfe3f8,stroke:#0f5e8b,color:#000000,stroke-width:2px;
                             classDef external fill:#e8f3fa,stroke:#33a1e0,color:#0c2340,stroke-width:1.5px;
                             classDef data fill:#fff7e6,stroke:#e4a918,color:#5c4305,stroke-width:1.5px;
                             classDef worker fill:#f3e8ff,stroke:#8b5cf6,color:#4c1d95,stroke-width:1.5px;

@@ -640,6 +640,17 @@
   .footer-links { display: flex; gap: 8px 15px; flex-wrap: wrap; }
   .footer-links a { color: rgba(255, 255, 255, 0.78); font-family: var(--font-mono); font-size: 12.5px; }
   .footer-links a:hover { color: var(--amber-300); }
+  .footer-credit {
+    margin-top: 18px; padding-top: 16px; border-top: 2px dashed rgba(255, 255, 255, 0.22);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap;
+    font-size: 13px; line-height: 1.55;
+  }
+  .footer-credit > span { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .footer-credit svg.icon { width: 16px; height: 16px; color: var(--amber-300); }
+  .footer-credit strong { color: #fff; font-family: var(--font-display); font-size: 1.32rem; font-weight: 700; line-height: 1.1; }
+  .footer-credit a { color: var(--amber-300); font-family: var(--font-mono); font-size: 12.5px; }
+  .footer-credit a:hover { color: #fff; }
+  .footer-credit .credit-sep { color: rgba(255, 255, 255, 0.45); }
 
   /* ---------- Lightbox with zoom ---------- */
   .lightbox { position: fixed; inset: 0; z-index: 150; background: rgba(8, 22, 38, 0.72); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 20px; }
@@ -1177,15 +1188,29 @@
 </main>
 
 <footer class="site-footer">
-  <div class="wrap footer-inner">
-    <span class="footer-brand"><span class="brand-mark" aria-hidden="true">E</span>EduNest Backend</span>
-    <span>© <span id="year">2026</span> EduNest Backend · Architecture &amp; Platform Showcase</span>
-    <div class="footer-links">
-      <a href="/api/v1/showcase">/api/v1/showcase</a>
-      <a href="/view">/view</a>
-      <a href="/diagrams">/diagrams</a>
-      <a href="/status">/status</a>
-      <a href="mailto:edunest.comp@gmail.com">edunest.comp@gmail.com</a>
+  <div class="wrap">
+    <div class="footer-inner">
+      <span class="footer-brand"><span class="brand-mark" aria-hidden="true">E</span>EduNest Backend</span>
+      <span>© <span id="year">2026</span> EduNest Backend · Architecture &amp; Platform Showcase</span>
+      <div class="footer-links">
+        <a href="/api/v1/showcase">/api/v1/showcase</a>
+        <a href="/view">/view</a>
+        <a href="/diagrams">/diagrams</a>
+        <a href="/status">/status</a>
+        <a href="mailto:edunest.comp@gmail.com">edunest.comp@gmail.com</a>
+      </div>
+    </div>
+    <div class="footer-credit">
+      <span class="credit-lead">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-award"/></svg>
+        Led by <strong>Omar Medhat</strong>
+        <span class="credit-sep" aria-hidden="true">·</span>
+        <a href="mailto:mr.omarmedhat@gmail.com">mr.omarmedhat@gmail.com</a>
+      </span>
+      <span class="credit-team">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sparkle"/></svg>
+        With the <strong>EduNest team</strong> working behind it.
+      </span>
     </div>
   </div>
 </footer>
