@@ -43,6 +43,18 @@ class GatewayControllerTest extends IntegrationTestBase {
 		String body = result.getResponse().getContentAsString();
 		assertThat(body).contains("EduNest Backend");
 		assertThat(body).contains("/api/v1/showcase"); // the shell fetches the live JSON model
+		// Redesigned showcase sections + contact details.
+		assertThat(body).contains("edunest.comp@gmail.com");
+		assertThat(body).contains("id=\"performance\"");
+		assertThat(body).contains("id=\"integrations\"");
+		assertThat(body).contains("id=\"architecture\"");
+		assertThat(body).contains("id=\"platform\"");
+		assertThat(body).contains("id=\"jobs\"");
+		assertThat(body).contains("id=\"api\"");
+		assertThat(body).contains("id=\"contact\"");
+		// Stale domain/deployment claims must never appear in the public shell.
+		assertThat(body).doesNotContain("backend.edunest.dpdns.org");
+		assertThat(body).doesNotContain("Railway");
 	}
 
 	@Test
@@ -57,6 +69,11 @@ class GatewayControllerTest extends IntegrationTestBase {
 				.andExpect(jsonPath("$.domains").isArray())
 				.andExpect(jsonPath("$.diagrams.length()").value(9))
 				.andExpect(jsonPath("$.websocket.connectAuth.canonical").isNotEmpty())
+				.andExpect(jsonPath("$.contactEmail").value("edunest.comp@gmail.com"))
+				.andExpect(jsonPath("$.integrations.length()").value(6))
+				.andExpect(jsonPath("$.performance.queryBudgets.length()").value(4))
+				.andExpect(jsonPath("$.performance.optimizations.length()").value(
+						org.hamcrest.Matchers.greaterThanOrEqualTo(6)))
 				.andExpect(jsonPath("$.metrics.testsFailing").value(0));
 	}
 

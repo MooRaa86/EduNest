@@ -20,11 +20,14 @@ public record GatewayModel(
         String version,
         String environment,
         String commit,
+        String contactEmail,
         List<Domain> domains,
         List<Workflow> workflows,
         List<Diagram> diagrams,
         WebSocketIntegration websocket,
         List<TechItem> techStack,
+        List<Integration> integrations,
+        Performance performance,
         Metrics metrics,
         List<ApiEndpoint> apiSurface
 ) {
@@ -88,6 +91,46 @@ public record GatewayModel(
     ) {}
 
     public record TechItem(String area, String name, String why) {}
+
+    /** One verified third-party or platform integration shown on the gateway. */
+    public record Integration(
+            String id,
+            String name,
+            String category,
+            String protocol,
+            String description,
+            List<String> powers,
+            String flow,
+            List<String> highlights
+    ) {}
+
+    /**
+     * Verified performance story: the query budgets pinned by
+     * {@code QuizN1QueryBudgetIntegrationTest} plus the techniques that keep
+     * them constant. No latency number is stored here — the live round-trip
+     * is measured by the browser against {@code /status}.
+     */
+    public record Performance(
+            List<QueryBudget> queryBudgets,
+            List<Optimization> optimizations,
+            String latencyNote
+    ) {}
+
+    /** One endpoint's pinned SQL statement budget (constant as data grows). */
+    public record QueryBudget(
+            String scope,
+            String path,
+            int statements,
+            String budget,
+            String detail
+    ) {}
+
+    /** One verified optimization technique, tagged by discipline. */
+    public record Optimization(
+            String title,
+            String detail,
+            String tag
+    ) {}
 
     public record Metrics(
             Integer testsRun,
